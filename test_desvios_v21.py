@@ -68,7 +68,7 @@ check(estado(to="2026-09-24 11:00:00", **{"marca:text": "Marcas Privadas", "marc
 print("¿Dónde no está OK?")
 d = donde()
 nombres = [x["Dónde"] for x in d]
-check("C|✖ Gateway Paystore (0001)" in nombres and "C|✖ Marca Visa" in nombres
+check("C|✖ Gateway Paystore (0001)" in nombres and "C|✖ Marca Visa" in nombres and "C|✖ Modalidad Presente" in nombres
       and not any("Decidir" in n or "Privadas" in n for n in nombres), "ahora: %s" % nombres)
 ps = [x for x in d if "Paystore" in x["Dónde"]][0]
 check(ps["Qué pasa"].startswith("aceptación ") and "puntos abajo" in ps["Qué pasa"]
@@ -104,6 +104,18 @@ for x in r:
 m91 = ser.get("91 · El emisor no responde", {})
 check(all(v == 0 for t_, v in m91.items() if t_ < "15:00") and m91.get("15:15", 0) > 3,
       "gráfico: el 91 en cero hasta las 15:00 y salta después")
+
+print("Modalidad")
+c, r = run(2040)
+mo = {fila(c, x)["Modalidad"]: fila(c, x) for x in r}
+check(list(mo) == ["C|✖ Presente", "N|✔ E-commerce"],
+      "Presente NO OK (Paystore + Pos Legacy), E-commerce OK (Decidir): %s" % list(mo))
+check(mo["N|✔ E-commerce"]["Transacciones por minuto"] == "10,0 (normal 10,0)"
+      and mo["C|✖ Presente"]["filtro"].startswith("var-modalidad=Presente&"),
+      "E-commerce 10 por minuto (normal 10); clic filtra modalidad=Presente")
+check(any(x["Dónde"] == "C|✖ Modalidad Presente" for x in donde()), "¿Dónde no está OK? incluye la modalidad Presente")
+check(estado(modalidad="E-commerce")["estado_txt"] == "N|✔ OK" and estado(modalidad="Presente")["estado_txt"] == "C|✖ NO OK",
+      "filtro Modalidad: E-commerce OK, Presente NO OK")
 
 print("Gráficos hoy contra lo normal")
 c, r = run(2010, res="1", frm="2026-09-24 13:00:00", to="2026-09-24 13:14:00")

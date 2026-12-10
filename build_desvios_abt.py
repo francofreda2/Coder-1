@@ -152,18 +152,23 @@ def filtros_nuevos(col_estab, col_instrmtyp):
         "\n                         TRIM(COALESCE(a.programaperiferiaorigen,'')))) )"
         "\n    -- FILTRO Modalidad"
         "\n    AND ( '${modalidad:raw}' IN ('-1','','$__all')"
-        "\n          OR (CASE"
-        "\n                   WHEN TRIM(COALESCE(a.coddebitoautomatico,'')) = '1'"
-        "\n                     OR ( dafil.nro_establecimiento IS NOT NULL"
-        "\n                          AND TRIM(COALESCE(a.codmetodoingresomovimiento,'')) IN ('0','1') )"
-        "\n                        THEN 'Débito Automático'"
-        "\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) = '8'"
-        "\n                        THEN 'E-commerce'"
-        "\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) <> ''"
-        "\n                        THEN 'Presente'"
-        "\n                   ELSE 'Indeterminado'"
-        "\n              END) = '${modalidad:raw}' )"
+        "\n          OR (" + modalidad() + ") = '${modalidad:raw}' )"
     ).replace("__COL_ESTAB__", col_estab)
+
+
+def modalidad():
+    """Modalidad de la transaccion (necesita el LEFT JOIN dafil de join_dafil)."""
+    return ("CASE"
+            "\n                   WHEN TRIM(COALESCE(a.coddebitoautomatico,'')) = '1'"
+            "\n                     OR ( dafil.nro_establecimiento IS NOT NULL"
+            "\n                          AND TRIM(COALESCE(a.codmetodoingresomovimiento,'')) IN ('0','1') )"
+            "\n                        THEN 'Débito Automático'"
+            "\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) = '8'"
+            "\n                        THEN 'E-commerce'"
+            "\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) <> ''"
+            "\n                        THEN 'Presente'"
+            "\n                   ELSE 'Indeterminado'"
+            "\n              END")
 
 
 # El LEFT JOIN que marca los establecimientos con debito automatico habilitado.

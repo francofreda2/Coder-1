@@ -28,11 +28,11 @@ def check(cond, msg):
 print("Tablero")
 check(d["uid"] == "payway-desvios" and d["title"] == "Desvíos · Payway", "reemplaza a la v20 (mismo uid)")
 check(d["refresh"] == "5m" and d["time"] == {"from": "now-6h", "to": "now"}, "se actualiza cada 5 minutos, últimas 6 horas")
-check(all(p["type"] != "row" for p in d["panels"]) and len(d["panels"]) == 9, "9 paneles, sin secciones")
-check(len(SQL) == 6, "6 consultas")
+check(all(p["type"] != "row" for p in d["panels"]) and len(d["panels"]) == 10, "10 paneles, sin secciones")
+check(len(SQL) == 7, "7 consultas")
 visibles = [v["name"] for v in d["templating"]["list"] if v.get("hide", 0) != 2]
-check(visibles == ["plataforma", "marca", "producto", "cuit"], "filtros visibles: Gateway, Marca, Tipo de producto y Cliente (%s)" % visibles)
-check([VARS[v]["label"] for v in visibles] == ["Gateway", "Marca", "Tipo de producto", "Cliente (CUIT)"], "con nombres simples")
+check(visibles == ["plataforma", "marca", "producto", "modalidad", "cuit"], "filtros visibles: Gateway, Marca, Tipo de producto, Modalidad y Cliente (%s)" % visibles)
+check([VARS[v]["label"] for v in visibles] == ["Gateway", "Marca", "Tipo de producto", "Modalidad", "Cliente (CUIT)"], "con nombres simples")
 check(VARS["ventana"]["current"]["value"] == "5" and "metrica" not in VARS, "ventana fija de 5 minutos (oculta)")
 check([l["title"] for l in d["links"]] == ["Volver a todos"], "un solo link: Volver a todos")
 
@@ -61,17 +61,20 @@ for pid in (2010, 2011):
 check(P[2011]["fieldConfig"]["defaults"]["unit"] == "percent" and P[2010]["fieldConfig"]["defaults"]["unit"] == "short",
       "aceptación en %, transacciones por minuto")
 s20 = P[2020]["targets"][0]["rawSQL"]
-check("'plataforma' AS var" in s20 and "'marca' AS var" in s20 and "'producto' AS var" in s20
-      and "Todo OK en este filtro" in s20, "¿Dónde no está OK?: gateways, marcas y tipos de producto, o «Todo OK»")
+check(all("'%s' AS var" % x in s20 for x in ("plataforma", "marca", "producto", "modalidad"))
+      and "Todo OK en este filtro" in s20, "¿Dónde no está OK?: gateways, marcas, productos y modalidades, o «Todo OK»")
 lk = [p_ for o in P[2020]["fieldConfig"]["overrides"] if o["matcher"]["options"] == "Dónde"
       for p_ in o["properties"] if p_["id"] == "links"][0]["value"][0]["url"]
 check("${__data.fields.filtro}" in lk and "${__url_time_range}" in lk
-      and not any("${%s:queryparam}" % v in lk for v in ("plataforma", "marca", "producto"))
+      and not any("${%s:queryparam}" % v in lk for v in ("plataforma", "marca", "producto", "modalidad"))
       and "'var-' || var || '=' || cod || '&'" in s20 and "url_encode" not in s20
-      and "WHEN 'plataforma' THEN '${marca:queryparam}&${producto:queryparam}'" in s20
-      and "WHEN 'marca' THEN '${plataforma:queryparam}&${producto:queryparam}'" in s20
-      and "ELSE '${plataforma:queryparam}&${marca:queryparam}'" in s20,
-      "clic: filtra por ese gateway, marca o producto, sin repetir ni perder filtros")
+      and "WHEN 'plataforma' THEN '${marca:queryparam}&${producto:queryparam}&${modalidad:queryparam}'" in s20
+      and "WHEN 'modalidad' THEN '${plataforma:queryparam}&${marca:queryparam}&${producto:queryparam}'" in s20,
+      "clic: filtra por ese gateway, marca, producto o modalidad, sin repetir ni perder filtros")
+s40 = P[2040]["targets"][0]["rawSQL"]
+check(P[2040]["gridPos"] == {"h": 6, "w": 24, "x": 0, "y": 31} and P[2040]["title"] == "Modalidad · últimos 5 minutos",
+      "panel Modalidad después de los motivos de rechazo")
+check("'modalidad' AS var" in s40 and "Débito Automático" in s40 and "'C|✖ '" in s40, "modalidad: OK / NO OK con la misma regla")
 
 s31 = P[2031]["targets"][0]["rawSQL"]
 check("CASE m.st WHEN 'crit' THEN 'C|✖ ' ELSE 'N|✔ ' END" in s31 and "'warn'" not in s31.split("SELECT CASE m.st")[1],
@@ -81,7 +84,7 @@ check(not P[2030]["fieldConfig"]["defaults"].get("links") and not any(
       p_["id"] == "links" for o in P[2031]["fieldConfig"]["overrides"] for p_ in o["properties"]),
       "los motivos no filtran el tablero (filtrar por un motivo dejaría la aceptación en 0)")
 ys = [(P[i]["gridPos"]["y"], P[i]["gridPos"]["x"]) for i in (2020, 2030, 2031)]
-check(ys == [(15, 0), (21, 0), (21, 12)], "¿Dónde no está OK? y debajo los motivos")
+check(ys == [(15, 0), (23, 0), (23, 12)], "¿Dónde no está OK? y debajo los motivos")
 
 print("SQL")
 check(all("$__timeTo()" in s or "$__timeFrom()" in s for s in SQL), "cada actualización es una consulta nueva")

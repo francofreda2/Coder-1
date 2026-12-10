@@ -6,13 +6,14 @@ la v20 en el mismo uid (payway-desvios).
 
 Pensada para ver en pocos clics, con filtros, si está todo OK:
 
-- Filtros: Gateway, Marca, Tipo de producto, Cliente (CUIT) y el período (selector de tiempo de Grafana).
+- Filtros: Gateway, Marca, Tipo de producto, Modalidad, Cliente (CUIT) y el período (selector de tiempo de Grafana).
   El resto de las variables quedan ocultas en "todos".
 - Estado grande: OK / NO OK, con una frase que explica por qué.
 - Transacciones por minuto y Aceptación: ahora contra lo normal, y un gráfico de línea
   de hoy contra lo normal (mediana de D-7 · D-14 · D-21 sin feriados, con su rango).
-- ¿Dónde no está OK?: los gateways, marcas y tipos de producto con problema. Clic para filtrar.
+- ¿Dónde no está OK?: los gateways, marcas, tipos de producto y modalidades con problema. Clic para filtrar.
 - Motivos de rechazo: los principales en el tiempo y los ultimos 5 minutos contra lo normal.
+- Modalidad: cada una (Presente, E-commerce, Debito Automatico) contra lo normal.
 
 Sin niveles de alerta. NO OK es un desvío grande y real (los umbrales "crítico" de la
 lógica de desvíos, logica_desvios.py, con su prueba estadística); un desvío chico es OK.
@@ -24,6 +25,7 @@ import copy
 import json
 import sys
 
+import build_desvios_abt as abt
 import build_desvios_noc as nc
 import build_desvios_v18 as v18
 import build_desvios_v20 as v20
@@ -34,9 +36,13 @@ SALIDA = "desvios_v21.json"
 UID = v18.UID
 TITULO = "Desvíos · Payway"
 APROB = nc.APROB
-VISIBLES = ["plataforma", "marca", "producto", "cuit"]
-ETIQUETAS = {"plataforma": "Gateway", "marca": "Marca", "producto": "Tipo de producto", "cuit": "Cliente (CUIT)"}
-DIMS = ("plataforma", "marca", "producto")  # lo que puede filtrar «¿Dónde no está OK?»
+VISIBLES = ["plataforma", "marca", "producto", "modalidad", "cuit"]
+ETIQUETAS = {"plataforma": "Gateway", "marca": "Marca", "producto": "Tipo de producto",
+             "modalidad": "Modalidad", "cuit": "Cliente (CUIT)"}
+DIMS = ("plataforma", "marca", "producto", "modalidad")  # lo que filtra «¿Dónde no está OK?»
+# Columna de filt con el valor de cada dimension (prod_f y mod_f se agregan en dims_base)
+COL_DIM = {"plataforma": "gw", "marca": "marca_f", "producto": "prod_f", "modalidad": "mod_f"}
+MODALIDADES = ["Presente", "E-commerce", "Débito Automático", "Indeterminado"]
 ORDEN = v18.ORDEN_VARIABLES  # el resto queda oculto en "todos"
 
 # Colores: los textos llevan delante la letra del estado y Grafana la saca y pinta.
@@ -46,9 +52,9 @@ MAPEOS = [{"type": "regex", "options": {"pattern": "^%s\\|(.*)$" % l, "result": 
 
 
 def url_filtrar():
-    """Este tablero filtrado por el gateway o la marca de la fila. El SQL arma el pedazo
-    del filtro (columna `filtro`: el valor de la fila mas el otro filtro como esta), asi el
-    link no repite ni pierde variables."""
+    """Este tablero filtrado por el gateway, la marca, el producto o la modalidad de la fila.
+    El SQL arma el pedazo del filtro (columna `filtro`: el valor de la fila mas los otros
+    filtros como estan), asi el link no repite ni pierde variables."""
     otros = "&".join("${%s:queryparam}" % v for v in ORDEN if v not in DIMS)
     return "/d/%s/?${__url_time_range}&${__data.fields.filtro}&%s" % (UID, otros)
 
@@ -120,9 +126,31 @@ def sql_estado(dash):
     )
 
 
+def filtro_sql(var="var", cod="cod"):
+    """Pedazo de URL de la fila: su valor y los demas filtros (sin codificar: Grafana codifica)."""
+    casos = " ".join("WHEN '%s' THEN '%s'" % (d, "&".join("${%s:queryparam}" % o for o in DIMS if o != d))
+                     for d in DIMS)
+    return "'var-' || %s || '=' || %s || '&' || CASE %s %s END" % (var, cod, var, casos)
+
+
+def dims_estado(dims):
+    """CTEs del estado (logica de desvios) por cada valor de cada dimension de `dims`. Deja `est`
+    con var, cod y las columnas del estado."""
+    extra = (", " + v18.lm.producto("a.instrmtyp") + " AS prod_f, (" + abt.modalidad() + ") AS mod_f ")
+    union = "\n  UNION ALL ".join("SELECT '%s' AS var, %s AS cod, ts, cr, cmsg FROM filt" % (d, COL_DIM[d]) for d in dims)
+    return (
+        "WITH " + nc.GM + ",\n" + nc.LIM_ESTADO + ",\n"
+        + nc.base(nc.V_ESTADO).replace("a.latencia_ms AS lat ", "a.latencia_ms AS lat" + extra, 1) + ",\n"
+        "dim AS (" + union + "),\n"
+        "agg AS (SELECT var, cod,\n  " + nc.sumas_estado() + "\n  FROM dim CROSS JOIN lim2 l GROUP BY var, cod),\n"
+        "src AS (SELECT " + nc.src_estado("a.var, a.cod, ") + " FROM agg a CROSS JOIN lim2 l),\n"
+        + ld.estado_ctes("src")
+    )
+
+
 def sql_donde(dash):
-    """Gateways, marcas y tipos de producto NO OK en los ultimos $ventana minutos (o una fila "Todo OK")."""
-    v = "e.vent"
+    """Gateways, marcas, tipos de producto y modalidades NO OK en los ultimos $ventana minutos
+    (o una fila "Todo OK")."""
     texto = (
         "CASE WHEN e.tipo = 'rech' AND e.bt1 THEN 'aceptación ' || " + ld.num("-e.dtaa") + " || ' puntos abajo (' || "
         + ld.num("e.taa_act") + " || ' % contra ' || " + ld.num("e.taa_esp") + " || ' %)'\n"
@@ -132,38 +160,50 @@ def sql_donde(dash):
         "     ELSE 'entran ' || " + ld.num("-e.dvol_v", 0) + " || ' % menos transacciones' END")
     marcas = ", ".join("('%s','%s')" % (val, txt) for val, txt in v18.lm.MARCAS)
     return (
-        "-- ¿Dónde no está OK? Cada gateway, marca y tipo de producto en los ultimos $ventana minutos contra lo\n"
-        "-- normal, con la misma regla que el estado. Si no hay ninguno, una fila \"Todo OK\".\n"
-        "WITH " + nc.GM + ",\n" + nc.LIM_ESTADO + ",\n"
-        + nc.base(nc.V_ESTADO).replace("a.latencia_ms AS lat ", "a.latencia_ms AS lat, " + v18.lm.producto("a.instrmtyp") + " AS prod_f ", 1) + ",\n"
+        "-- ¿Dónde no está OK? Cada gateway, marca, tipo de producto y modalidad en los ultimos\n"
+        "-- $ventana minutos contra lo normal, con la misma regla que el estado. Si no hay ninguno,\n"
+        "-- una fila \"Todo OK\".\n"
+        + dims_estado(DIMS) + ",\n"
         + nc.gw_values(json.load(open(nc.VARS_ABT, encoding="utf-8"))) + ",\n"
         "mnom AS (SELECT * FROM (VALUES " + marcas + ") AS v(cod, nombre)),\n"
-        "dim AS (SELECT 'plataforma' AS var, gw AS cod, ts, cr, cmsg FROM filt\n"
-        "  UNION ALL SELECT 'marca' AS var, marca_f AS cod, ts, cr, cmsg FROM filt\n"
-        "  UNION ALL SELECT 'producto' AS var, prod_f AS cod, ts, cr, cmsg FROM filt),\n"
-        "agg AS (SELECT var, cod,\n  " + nc.sumas_estado() + "\n  FROM dim CROSS JOIN lim2 l GROUP BY var, cod),\n"
-        "src AS (SELECT " + nc.src_estado("a.var, a.cod, ") + " FROM agg a CROSS JOIN lim2 l),\n"
-        + ld.estado_ctes("src") + ",\n"
         "malos AS (SELECT CASE e.var WHEN 'plataforma' THEN 'Gateway ' || " + nc.GW_NOMBRE % ("e.cod", "e.cod") + "\n"
         "            WHEN 'marca' THEN 'Marca ' || COALESCE(mn.nombre, e.cod)\n"
-        "            ELSE 'Producto ' || e.cod END AS donde,\n"
-        "  " + texto + " AS que, e.cod, e.var,\n"
-        "  CASE e.tipo WHEN 'cero' THEN COALESCE(e.esp_t, 0) WHEN 'rech' THEN e.exc_d WHEN 'rev' THEN e.exc_r\n"
-        "       ELSE COALESCE(e.esp_t, 0) - e.act_t END AS peso\n"
+        "            WHEN 'producto' THEN 'Producto ' || e.cod\n"
+        "            ELSE 'Modalidad ' || e.cod END AS donde,\n"
+        "  " + texto + " AS que, e.cod, e.var\n"
         "  FROM est e\n"
         "  LEFT JOIN gwmap gm_ ON gm_.cod = e.cod AND e.var = 'plataforma'\n"
         "  LEFT JOIN mnom mn ON mn.cod = e.cod AND e.var = 'marca'\n"
         "  WHERE e.st = 'crit')\n"
         "SELECT 'C|✖ ' || donde AS \"Dónde\", que AS \"Qué pasa\", cod, var,\n"
-        "  'var-' || var || '=' || cod || '&' || CASE var\n"
-        "    WHEN 'plataforma' THEN '${marca:queryparam}&${producto:queryparam}'\n"
-        "    WHEN 'marca' THEN '${plataforma:queryparam}&${producto:queryparam}'\n"
-        "    ELSE '${plataforma:queryparam}&${marca:queryparam}' END AS filtro\n"
+        "  " + filtro_sql() + " AS filtro\n"
         "FROM malos\n"
         "UNION ALL\n"
-        "SELECT 'N|✔ Todo OK en este filtro', '', '', '', '${plataforma:queryparam}&${marca:queryparam}&${producto:queryparam}'\n"
+        "SELECT 'N|✔ Todo OK en este filtro', '', '', '', '" + "&".join("${%s:queryparam}" % d for d in DIMS) + "'\n"
         "WHERE NOT EXISTS (SELECT 1 FROM malos)\n"
         "ORDER BY 1, 2"
+    )
+
+
+def sql_modalidad():
+    """Una fila por modalidad: transacciones y aceptacion de ahora contra lo normal, y su estado."""
+    orden = " ".join("WHEN '%s' THEN %d" % (m, i) for i, m in enumerate(MODALIDADES))
+
+    def pm(x, dec):
+        return ld.num("1.0 * (%s) / e.vent" % x, dec)
+    return (
+        "-- Modalidad: cada una en los ultimos $ventana minutos contra lo normal (mediana de\n"
+        "-- " + ld.REF_TXT + " sin feriados), con la misma regla OK / NO OK que el estado.\n"
+        + dims_estado(["modalidad"]) + "\n"
+        "SELECT CASE WHEN e.st = 'crit' THEN 'C|✖ ' WHEN e.st = 'nd' AND NOT e.chica THEN 'D|— ' ELSE 'N|✔ ' END\n"
+        "         || e.cod AS \"Modalidad\",\n"
+        "  " + pm("e.act_t", 1) + " || ' (normal ' || COALESCE(" + pm("e.esp_t", 1).replace("1.0 * (e.esp_t)", "(e.esp_t)") + ", '—') || ')' AS \"Transacciones por minuto\",\n"
+        "  COALESCE(" + ld.num("e.taa_act") + " || ' %', '—') || ' (normal ' || COALESCE(" + ld.num("e.taa_esp") + " || ' %', '—') || ')' AS \"Aceptación\",\n"
+        "  CASE WHEN e.st = 'crit' THEN 'NO OK' WHEN e.st = 'nd' AND NOT e.chica THEN 'poco movimiento para comparar' ELSE 'OK' END AS \"Estado\",\n"
+        "  " + filtro_sql("e.var", "e.cod") + " AS filtro\n"
+        "FROM est e\n"
+        "WHERE e.act_t > 0 OR COALESCE(e.esp_t, 0) > 0\n"
+        "ORDER BY CASE e.cod " + orden + " ELSE 9 END"
     )
 
 
@@ -246,7 +286,7 @@ def tabla_donde(dash):
         return {"matcher": {"id": "byName", "options": n}, "properties": list(props)}
     return {
         "datasource": dict(nc.DS),
-        "description": ("Gateways, marcas y tipos de producto que no están OK en los últimos minutos, contra "
+        "description": ("Gateways, marcas, tipos de producto y modalidades que no están OK en los últimos minutos, contra "
                         "lo normal de cada uno a esta hora. Clic en uno para ver solo ese caso. Si todo está "
                         "bien, dice «Todo OK en este filtro»."),
         "fieldConfig": {
@@ -260,7 +300,7 @@ def tabla_donde(dash):
                 colu("cod", {"id": "custom.hidden", "value": True}),
                 colu("var", {"id": "custom.hidden", "value": True}),
                 colu("filtro", {"id": "custom.hidden", "value": True})]},
-        "gridPos": {"h": 6, "w": 24, "x": 0, "y": 19}, "id": 2020,
+        "gridPos": {"h": 8, "w": 24, "x": 0, "y": 15}, "id": 2020,
         "options": {"cellHeight": "md", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
                     "showHeader": True},
         "pluginVersion": "10.4.7",
@@ -296,7 +336,7 @@ def linea_motivos(dash):
         2030, "Motivos de rechazo · rechazos por minuto",
         "Rechazos por minuto de los 6 motivos con el pico más alto del período: se ve cuándo salta "
         "cada uno. Los minutos sin rechazos valen 0.",
-        {"h": 8, "w": 12, "x": 0, "y": 21}, [target(v20.sql_motivos_series(dash))], "short",
+        {"h": 8, "w": 12, "x": 0, "y": 23}, [target(v20.sql_motivos_series(dash))], "short",
         transformations=[nc.filtro_campos(["time", "metric", "cod", "var", "por_min"]),
                          {"id": "partitionByValues",
                           "options": {"fields": ["metric", "cod", "var"], "keepFields": False,
@@ -324,12 +364,38 @@ def tabla_motivos(dash):
                 colu("Ahora (por min)", {"id": "decimals", "value": 1}),
                 colu("Lo normal (por min)", {"id": "decimals", "value": 1}),
                 colu("Del total", {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0})]},
-        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 21}, "id": 2031,
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 23}, "id": 2031,
         "options": {"cellHeight": "sm", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
                     "showHeader": True},
         "pluginVersion": "10.4.7",
         "targets": [target(sql_motivos(dash))],
         "title": "Motivos de rechazo · últimos 5 minutos",
+        "type": "table",
+    }
+
+
+def tabla_modalidad():
+    def colu(n, *props):
+        return {"matcher": {"id": "byName", "options": n}, "properties": list(props)}
+    return {
+        "datasource": dict(nc.DS),
+        "description": ("Cada modalidad en los últimos 5 minutos: transacciones por minuto y aceptación, "
+                        "contra lo normal a esta hora. Clic en una para ver solo esa modalidad."),
+        "fieldConfig": {
+            "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False,
+                                    "filterable": False}, "mappings": [], "thresholds": nc.thr(("green", None))},
+            "overrides": [
+                colu("Modalidad", {"id": "mappings", "value": MAPEOS},
+                     {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                     {"id": "custom.width", "value": 300},
+                     {"id": "links", "value": [v18.data_link("Ver solo esta modalidad", url_filtrar())]}),
+                colu("filtro", {"id": "custom.hidden", "value": True})]},
+        "gridPos": {"h": 6, "w": 24, "x": 0, "y": 31}, "id": 2040,
+        "options": {"cellHeight": "md", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
+                    "showHeader": True},
+        "pluginVersion": "10.4.7",
+        "targets": [target(sql_modalidad())],
+        "title": "Modalidad · últimos 5 minutos",
         "type": "table",
     }
 
@@ -360,7 +426,8 @@ def paneles(dash):
                {"h": 8, "w": 12, "x": 12, "y": 7}, "taa"),
          tabla_donde(dash),
          linea_motivos(dash),
-         tabla_motivos(dash)]
+         tabla_motivos(dash),
+         tabla_modalidad()]
     P[6]["gridPos"]["y"] = 15
     return P
 
@@ -400,7 +467,7 @@ def main():
     dash.pop("id", None)
     dash["description"] = ("¿Está todo OK? Estado OK / NO OK de los últimos 5 minutos contra lo normal a esta "
                            "hora, transacciones y aceptación de hoy contra lo normal, y dónde no está OK. "
-                           "Filtros: gateway, marca, tipo de producto, cliente y período. Se actualiza cada 5 minutos.")
+                           "Filtros: gateway, marca, tipo de producto, modalidad, cliente y período. Se actualiza cada 5 minutos.")
 
     salida = json.dumps(dash, ensure_ascii=False, indent=2)
     json.loads(salida)

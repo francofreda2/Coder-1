@@ -5,8 +5,8 @@ filtros, **si está todo OK o no**. No muestra niveles de alerta.
 
 ## Cómo se usa
 
-1. Arriba, los filtros: **Gateway**, **Marca**, **Tipo de producto**, **Cliente (CUIT)** y el
-   período (selector de tiempo de Grafana, por defecto las últimas 6 horas).
+1. Arriba, los filtros: **Gateway**, **Marca**, **Tipo de producto**, **Modalidad**,
+   **Cliente (CUIT)** y el período (selector de tiempo de Grafana, por defecto las últimas 6 horas).
 2. **Estado**: **✔ OK** (verde), **✖ NO OK** (rojo) o **— SIN DATOS** (gris). Al lado, una
    frase que dice por qué. Por ejemplo:
    - *La aceptación está 22,1 puntos por debajo de lo normal: se aprueba el 69,1 % (lo
@@ -16,15 +16,18 @@ filtros, **si está todo OK o no**. No muestra niveles de alerta.
      normal: 90,9 %).*
 3. **Transacciones por minuto** y **Aceptación**: el valor de ahora contra lo normal, en
    verde o rojo. Debajo, un gráfico de línea de hoy contra lo normal.
-4. **¿Dónde no está OK?**: los gateways, las marcas y los tipos de producto con problema. Un
-   clic filtra todo el tablero a ese caso. Si no hay ninguno, dice «Todo OK en este filtro».
+4. **¿Dónde no está OK?**: los gateways, las marcas, los tipos de producto y las modalidades
+   con problema. Un clic filtra todo el tablero a ese caso. Si no hay ninguno, dice «Todo OK en este filtro».
 5. **Motivos de rechazo**:
    - un gráfico de línea de los motivos principales por minuto, para ver cuándo salta cada uno;
    - una tabla de los últimos 5 minutos: cada motivo ahora contra lo normal, con ✔ / ✖ y la
      parte que representa de los rechazos.
 
    Un motivo es ✖ si se rechaza 4 veces lo normal o más y no es casualidad.
-6. **Volver a todos** (arriba a la derecha) saca los filtros y mantiene el período.
+6. **Modalidad**: Presente, E-commerce y Débito Automático. Para cada una:
+   transacciones por minuto y aceptación de ahora contra lo normal, con ✔ OK o ✖ NO OK. Un
+   clic filtra a esa modalidad.
+7. **Volver a todos** (arriba a la derecha) saca los filtros y mantiene el período.
 
 Se actualiza solo cada 5 minutos.
 
@@ -52,7 +55,7 @@ solo como OK / NO OK.
 - Las secciones de gateways, sistema y marcas, y los detalles colapsados. Los motivos de
   rechazo volvieron en versión simple (ver arriba).
 
-Modalidad, banco, motivos, ventana y resolución quedan ocultos en «todos» (5
+Banco, motivos, ventana y resolución quedan ocultos en «todos» (5
 minutos, resolución automática).
 
 El tablero detallado sigue en el repo (`desvios_v20.json`, guía `DOC_desvios_v20.md`). Si el
@@ -68,18 +71,19 @@ NOC lo quiere, se puede importar con otro uid para que conviva con esta vista.
   - SIN DATOS por atraso y por poco movimiento;
   - «¿Dónde no está OK?» con Paystore, Visa y Crédito, y «Todo OK» cuando corresponde;
   - el filtro Tipo de producto (Crédito NO OK; Marcas Privadas trae las tarjetas PC);
+  - la modalidad: Presente NO OK y E-commerce OK, en su panel, en «¿Dónde no está OK?» y como filtro;
   - los motivos de rechazo: el 91 ✖ y el 51 ✔, y en el gráfico el 91 saltando a las 15:00;
   - los gráficos;
   - que con 5 minutos más de datos la ventana avance.
 
-  24 ejecuciones (6 consultas × 4 resoluciones) sin error.
-- `check_desvios_v21.py`: 36/36. Entre otras cosas, que ningún título ni descripción hable
+  28 ejecuciones (7 consultas × 4 resoluciones) sin error.
+- `check_desvios_v21.py`: 38/38. Entre otras cosas, que ningún título ni descripción hable
   de atención, crítico ni alertas.
-- `trino_check/run.sh desvios_v21.json`: 12/12 en Trino 446 (Athena v3).
+- `trino_check/run.sh desvios_v21.json`: 14/14 en Trino 446 (Athena v3).
 - **Grafana 10.4.7 real** con datos simulados. Se probó:
   - la vista general NO OK y la vista Decidir OK;
-  - el clic en «Gateway Paystore» y en «Producto Crédito»: cada uno deja ese filtro puesto y
-    conserva los demás y el período;
+  - el clic en «Gateway Paystore», «Producto Crédito» y la modalidad «E-commerce»: cada uno
+    deja ese filtro puesto y conserva los demás y el período;
   - sin errores en la consola.
 
 No se probó contra Athena con datos reales.
