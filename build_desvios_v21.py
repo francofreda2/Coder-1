@@ -6,12 +6,12 @@ la v20 en el mismo uid (payway-desvios).
 
 Pensada para ver en pocos clics, con filtros, si está todo OK:
 
-- Filtros: Gateway, Marca, Cliente (CUIT) y el período (selector de tiempo de Grafana).
+- Filtros: Gateway, Marca, Tipo de producto, Cliente (CUIT) y el período (selector de tiempo de Grafana).
   El resto de las variables quedan ocultas en "todos".
 - Estado grande: OK / NO OK, con una frase que explica por qué.
 - Transacciones por minuto y Aceptación: ahora contra lo normal, y un gráfico de línea
   de hoy contra lo normal (mediana de D-7 · D-14 · D-21 sin feriados, con su rango).
-- ¿Dónde no está OK?: los gateways y marcas con problema. Clic para filtrar.
+- ¿Dónde no está OK?: los gateways, marcas y tipos de producto con problema. Clic para filtrar.
 - Motivos de rechazo: los principales en el tiempo y los ultimos 5 minutos contra lo normal.
 
 Sin niveles de alerta. NO OK es un desvío grande y real (los umbrales "crítico" de la
@@ -34,8 +34,9 @@ SALIDA = "desvios_v21.json"
 UID = v18.UID
 TITULO = "Desvíos · Payway"
 APROB = nc.APROB
-VISIBLES = ["plataforma", "marca", "cuit"]
-ETIQUETAS = {"plataforma": "Gateway", "marca": "Marca", "cuit": "Cliente (CUIT)"}
+VISIBLES = ["plataforma", "marca", "producto", "cuit"]
+ETIQUETAS = {"plataforma": "Gateway", "marca": "Marca", "producto": "Tipo de producto", "cuit": "Cliente (CUIT)"}
+DIMS = ("plataforma", "marca", "producto")  # lo que puede filtrar «¿Dónde no está OK?»
 ORDEN = v18.ORDEN_VARIABLES  # el resto queda oculto en "todos"
 
 # Colores: los textos llevan delante la letra del estado y Grafana la saca y pinta.
@@ -48,7 +49,7 @@ def url_filtrar():
     """Este tablero filtrado por el gateway o la marca de la fila. El SQL arma el pedazo
     del filtro (columna `filtro`: el valor de la fila mas el otro filtro como esta), asi el
     link no repite ni pierde variables."""
-    otros = "&".join("${%s:queryparam}" % v for v in ORDEN if v not in ("plataforma", "marca"))
+    otros = "&".join("${%s:queryparam}" % v for v in ORDEN if v not in DIMS)
     return "/d/%s/?${__url_time_range}&${__data.fields.filtro}&%s" % (UID, otros)
 
 
@@ -120,7 +121,7 @@ def sql_estado(dash):
 
 
 def sql_donde(dash):
-    """Gateways y marcas NO OK en los ultimos $ventana minutos (o una fila "Todo OK")."""
+    """Gateways, marcas y tipos de producto NO OK en los ultimos $ventana minutos (o una fila "Todo OK")."""
     v = "e.vent"
     texto = (
         "CASE WHEN e.tipo = 'rech' AND e.bt1 THEN 'aceptación ' || " + ld.num("-e.dtaa") + " || ' puntos abajo (' || "
@@ -131,19 +132,21 @@ def sql_donde(dash):
         "     ELSE 'entran ' || " + ld.num("-e.dvol_v", 0) + " || ' % menos transacciones' END")
     marcas = ", ".join("('%s','%s')" % (val, txt) for val, txt in v18.lm.MARCAS)
     return (
-        "-- ¿Dónde no está OK? Cada gateway y cada marca en los ultimos $ventana minutos contra lo\n"
+        "-- ¿Dónde no está OK? Cada gateway, marca y tipo de producto en los ultimos $ventana minutos contra lo\n"
         "-- normal, con la misma regla que el estado. Si no hay ninguno, una fila \"Todo OK\".\n"
         "WITH " + nc.GM + ",\n" + nc.LIM_ESTADO + ",\n"
-        + nc.base(nc.V_ESTADO) + ",\n"
+        + nc.base(nc.V_ESTADO).replace("a.latencia_ms AS lat ", "a.latencia_ms AS lat, " + v18.lm.producto("a.instrmtyp") + " AS prod_f ", 1) + ",\n"
         + nc.gw_values(json.load(open(nc.VARS_ABT, encoding="utf-8"))) + ",\n"
         "mnom AS (SELECT * FROM (VALUES " + marcas + ") AS v(cod, nombre)),\n"
         "dim AS (SELECT 'plataforma' AS var, gw AS cod, ts, cr, cmsg FROM filt\n"
-        "  UNION ALL SELECT 'marca' AS var, marca_f AS cod, ts, cr, cmsg FROM filt),\n"
+        "  UNION ALL SELECT 'marca' AS var, marca_f AS cod, ts, cr, cmsg FROM filt\n"
+        "  UNION ALL SELECT 'producto' AS var, prod_f AS cod, ts, cr, cmsg FROM filt),\n"
         "agg AS (SELECT var, cod,\n  " + nc.sumas_estado() + "\n  FROM dim CROSS JOIN lim2 l GROUP BY var, cod),\n"
         "src AS (SELECT " + nc.src_estado("a.var, a.cod, ") + " FROM agg a CROSS JOIN lim2 l),\n"
         + ld.estado_ctes("src") + ",\n"
         "malos AS (SELECT CASE e.var WHEN 'plataforma' THEN 'Gateway ' || " + nc.GW_NOMBRE % ("e.cod", "e.cod") + "\n"
-        "            ELSE 'Marca ' || COALESCE(mn.nombre, e.cod) END AS donde,\n"
+        "            WHEN 'marca' THEN 'Marca ' || COALESCE(mn.nombre, e.cod)\n"
+        "            ELSE 'Producto ' || e.cod END AS donde,\n"
         "  " + texto + " AS que, e.cod, e.var,\n"
         "  CASE e.tipo WHEN 'cero' THEN COALESCE(e.esp_t, 0) WHEN 'rech' THEN e.exc_d WHEN 'rev' THEN e.exc_r\n"
         "       ELSE COALESCE(e.esp_t, 0) - e.act_t END AS peso\n"
@@ -152,11 +155,13 @@ def sql_donde(dash):
         "  LEFT JOIN mnom mn ON mn.cod = e.cod AND e.var = 'marca'\n"
         "  WHERE e.st = 'crit')\n"
         "SELECT 'C|✖ ' || donde AS \"Dónde\", que AS \"Qué pasa\", cod, var,\n"
-        "  IF(var = 'plataforma', 'var-plataforma=' || cod || '&${marca:queryparam}',\n"
-        "     'var-marca=' || cod || '&${plataforma:queryparam}') AS filtro\n"
+        "  'var-' || var || '=' || cod || '&' || CASE var\n"
+        "    WHEN 'plataforma' THEN '${marca:queryparam}&${producto:queryparam}'\n"
+        "    WHEN 'marca' THEN '${plataforma:queryparam}&${producto:queryparam}'\n"
+        "    ELSE '${plataforma:queryparam}&${marca:queryparam}' END AS filtro\n"
         "FROM malos\n"
         "UNION ALL\n"
-        "SELECT 'N|✔ Todo OK en este filtro', '', '', '', '${plataforma:queryparam}&${marca:queryparam}'\n"
+        "SELECT 'N|✔ Todo OK en este filtro', '', '', '', '${plataforma:queryparam}&${marca:queryparam}&${producto:queryparam}'\n"
         "WHERE NOT EXISTS (SELECT 1 FROM malos)\n"
         "ORDER BY 1, 2"
     )
@@ -241,8 +246,8 @@ def tabla_donde(dash):
         return {"matcher": {"id": "byName", "options": n}, "properties": list(props)}
     return {
         "datasource": dict(nc.DS),
-        "description": ("Gateways y marcas que no están OK en los últimos minutos, contra lo normal de cada "
-                        "uno a esta hora. Clic en uno para ver solo ese gateway o esa marca. Si todo está "
+        "description": ("Gateways, marcas y tipos de producto que no están OK en los últimos minutos, contra "
+                        "lo normal de cada uno a esta hora. Clic en uno para ver solo ese caso. Si todo está "
                         "bien, dice «Todo OK en este filtro»."),
         "fieldConfig": {
             "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False,
@@ -395,7 +400,7 @@ def main():
     dash.pop("id", None)
     dash["description"] = ("¿Está todo OK? Estado OK / NO OK de los últimos 5 minutos contra lo normal a esta "
                            "hora, transacciones y aceptación de hoy contra lo normal, y dónde no está OK. "
-                           "Filtros: gateway, marca, cliente y período. Se actualiza cada 5 minutos.")
+                           "Filtros: gateway, marca, tipo de producto, cliente y período. Se actualiza cada 5 minutos.")
 
     salida = json.dumps(dash, ensure_ascii=False, indent=2)
     json.loads(salida)

@@ -5,8 +5,8 @@ filtros, **si está todo OK o no**. No muestra niveles de alerta.
 
 ## Cómo se usa
 
-1. Arriba, los filtros: **Gateway**, **Marca**, **Cliente (CUIT)** y el período (selector
-   de tiempo de Grafana, por defecto las últimas 6 horas).
+1. Arriba, los filtros: **Gateway**, **Marca**, **Tipo de producto**, **Cliente (CUIT)** y el
+   período (selector de tiempo de Grafana, por defecto las últimas 6 horas).
 2. **Estado**: **✔ OK** (verde), **✖ NO OK** (rojo) o **— SIN DATOS** (gris). Al lado, una
    frase que dice por qué. Por ejemplo:
    - *La aceptación está 22,1 puntos por debajo de lo normal: se aprueba el 69,1 % (lo
@@ -16,8 +16,8 @@ filtros, **si está todo OK o no**. No muestra niveles de alerta.
      normal: 90,9 %).*
 3. **Transacciones por minuto** y **Aceptación**: el valor de ahora contra lo normal, en
    verde o rojo. Debajo, un gráfico de línea de hoy contra lo normal.
-4. **¿Dónde no está OK?**: los gateways y las marcas con problema. Un clic filtra todo el
-   tablero a ese gateway o esa marca. Si no hay ninguno, dice «Todo OK en este filtro».
+4. **¿Dónde no está OK?**: los gateways, las marcas y los tipos de producto con problema. Un
+   clic filtra todo el tablero a ese caso. Si no hay ninguno, dice «Todo OK en este filtro».
 5. **Motivos de rechazo**:
    - un gráfico de línea de los motivos principales por minuto, para ver cuándo salta cada uno;
    - una tabla de los últimos 5 minutos: cada motivo ahora contra lo normal, con ✔ / ✖ y la
@@ -52,7 +52,7 @@ solo como OK / NO OK.
 - Las secciones de gateways, sistema y marcas, y los detalles colapsados. Los motivos de
   rechazo volvieron en versión simple (ver arriba).
 
-Producto, modalidad, banco, motivos, ventana y resolución quedan ocultos en «todos» (5
+Modalidad, banco, motivos, ventana y resolución quedan ocultos en «todos» (5
 minutos, resolución automática).
 
 El tablero detallado sigue en el repo (`desvios_v20.json`, guía `DOC_desvios_v20.md`). Si el
@@ -66,7 +66,8 @@ NOC lo quiere, se puede importar con otro uid para que conviva con esta vista.
   - Decidir OK;
   - Decidir y Pos Legacy caídos ("No están entrando transacciones");
   - SIN DATOS por atraso y por poco movimiento;
-  - «¿Dónde no está OK?» con Paystore y Visa, y «Todo OK» cuando corresponde;
+  - «¿Dónde no está OK?» con Paystore, Visa y Crédito, y «Todo OK» cuando corresponde;
+  - el filtro Tipo de producto (Crédito NO OK; Marcas Privadas trae las tarjetas PC);
   - los motivos de rechazo: el 91 ✖ y el 51 ✔, y en el gráfico el 91 saltando a las 15:00;
   - los gráficos;
   - que con 5 minutos más de datos la ventana avance.
@@ -77,8 +78,8 @@ NOC lo quiere, se puede importar con otro uid para que conviva con esta vista.
 - `trino_check/run.sh desvios_v21.json`: 12/12 en Trino 446 (Athena v3).
 - **Grafana 10.4.7 real** con datos simulados. Se probó:
   - la vista general NO OK y la vista Decidir OK;
-  - el clic en «Gateway Paystore», que lleva a `var-plataforma=0001` conservando la marca,
-    el período y lo demás;
+  - el clic en «Gateway Paystore» y en «Producto Crédito»: cada uno deja ese filtro puesto y
+    conserva los demás y el período;
   - sin errores en la consola.
 
 No se probó contra Athena con datos reales.

@@ -72,9 +72,15 @@ check("C|✖ Gateway Paystore (0001)" in nombres and "C|✖ Marca Visa" in nombr
       and not any("Decidir" in n or "Privadas" in n for n in nombres), "ahora: %s" % nombres)
 ps = [x for x in d if "Paystore" in x["Dónde"]][0]
 check(ps["Qué pasa"].startswith("aceptación ") and "puntos abajo" in ps["Qué pasa"]
-      and ps["filtro"] == "var-plataforma=0001&", "Paystore: %s (filtro %s)" % (ps["Qué pasa"], ps["filtro"]))
+      and ps["filtro"].startswith("var-plataforma=0001&"), "Paystore: %s (filtro %s)" % (ps["Qué pasa"], ps["filtro"]))
 vi = [x for x in d if "Visa" in x["Dónde"]][0]
 check(vi["filtro"].startswith("var-marca=VISA&"), "Visa filtra por marca=VISA (%s)" % vi["filtro"])
+pr = [x for x in d if x["Dónde"] == "C|✖ Producto Crédito"]
+check(len(pr) == 1 and pr[0]["filtro"].startswith("var-producto=Crédito&")
+      and not any("Marcas Privadas" in x["Dónde"] for x in d),
+      "producto Crédito NO OK (Paystore y Decidir usan VC); Marcas Privadas no aparece")
+check(estado(producto="Crédito")["estado_txt"] == "C|✖ NO OK" and estado(producto="Marcas Privadas", to="2026-09-24 11:00:00")["act_t"] == 25,
+      "filtro Tipo de producto: Crédito NO OK; Marcas Privadas trae las PC")
 d = donde(to="2026-09-24 11:00:00")
 check([x["Dónde"] for x in d] == ["N|✔ Todo OK en este filtro"], "11:00: Todo OK en este filtro")
 d = donde(to="2026-09-24 13:20:00")

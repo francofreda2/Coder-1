@@ -31,8 +31,8 @@ check(d["refresh"] == "5m" and d["time"] == {"from": "now-6h", "to": "now"}, "se
 check(all(p["type"] != "row" for p in d["panels"]) and len(d["panels"]) == 9, "9 paneles, sin secciones")
 check(len(SQL) == 6, "6 consultas")
 visibles = [v["name"] for v in d["templating"]["list"] if v.get("hide", 0) != 2]
-check(visibles == ["plataforma", "marca", "cuit"], "filtros visibles: Gateway, Marca y Cliente (%s)" % visibles)
-check([VARS[v]["label"] for v in visibles] == ["Gateway", "Marca", "Cliente (CUIT)"], "con nombres simples")
+check(visibles == ["plataforma", "marca", "producto", "cuit"], "filtros visibles: Gateway, Marca, Tipo de producto y Cliente (%s)" % visibles)
+check([VARS[v]["label"] for v in visibles] == ["Gateway", "Marca", "Tipo de producto", "Cliente (CUIT)"], "con nombres simples")
 check(VARS["ventana"]["current"]["value"] == "5" and "metrica" not in VARS, "ventana fija de 5 minutos (oculta)")
 check([l["title"] for l in d["links"]] == ["Volver a todos"], "un solo link: Volver a todos")
 
@@ -61,13 +61,17 @@ for pid in (2010, 2011):
 check(P[2011]["fieldConfig"]["defaults"]["unit"] == "percent" and P[2010]["fieldConfig"]["defaults"]["unit"] == "short",
       "aceptación en %, transacciones por minuto")
 s20 = P[2020]["targets"][0]["rawSQL"]
-check("'plataforma' AS var" in s20 and "'marca' AS var" in s20 and "Todo OK en este filtro" in s20,
-      "¿Dónde no está OK?: gateways y marcas, o «Todo OK»")
+check("'plataforma' AS var" in s20 and "'marca' AS var" in s20 and "'producto' AS var" in s20
+      and "Todo OK en este filtro" in s20, "¿Dónde no está OK?: gateways, marcas y tipos de producto, o «Todo OK»")
 lk = [p_ for o in P[2020]["fieldConfig"]["overrides"] if o["matcher"]["options"] == "Dónde"
       for p_ in o["properties"] if p_["id"] == "links"][0]["value"][0]["url"]
-check("${__data.fields.filtro}" in lk and "${__url_time_range}" in lk and "plataforma" not in lk and "var-marca" not in lk
-      and "'var-plataforma=' || cod || '&${marca:queryparam}'" in s20 and "'var-marca=' || cod || '&${plataforma:queryparam}'" in s20,
-      "clic: filtra por ese gateway o marca, sin repetir ni perder filtros")
+check("${__data.fields.filtro}" in lk and "${__url_time_range}" in lk
+      and not any("${%s:queryparam}" % v in lk for v in ("plataforma", "marca", "producto"))
+      and "'var-' || var || '=' || cod || '&'" in s20 and "url_encode" not in s20
+      and "WHEN 'plataforma' THEN '${marca:queryparam}&${producto:queryparam}'" in s20
+      and "WHEN 'marca' THEN '${plataforma:queryparam}&${producto:queryparam}'" in s20
+      and "ELSE '${plataforma:queryparam}&${marca:queryparam}'" in s20,
+      "clic: filtra por ese gateway, marca o producto, sin repetir ni perder filtros")
 
 s31 = P[2031]["targets"][0]["rawSQL"]
 check("CASE m.st WHEN 'crit' THEN 'C|✖ ' ELSE 'N|✔ ' END" in s31 and "'warn'" not in s31.split("SELECT CASE m.st")[1],
