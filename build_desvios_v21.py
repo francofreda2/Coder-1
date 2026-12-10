@@ -12,6 +12,7 @@ Pensada para ver en pocos clics, con filtros, si está todo OK:
 - Transacciones por minuto y Aceptación: ahora contra lo normal, y un gráfico de línea
   de hoy contra lo normal (mediana de D-7 · D-14 · D-21 sin feriados, con su rango).
 - ¿Dónde no está OK?: los gateways y marcas con problema. Clic para filtrar.
+- Motivos de rechazo: los principales en el tiempo y los ultimos 5 minutos contra lo normal.
 
 Sin niveles de alerta. NO OK es un desvío grande y real (los umbrales "crítico" de la
 lógica de desvíos, logica_desvios.py, con su prueba estadística); un desvío chico es OK.
@@ -264,6 +265,70 @@ def tabla_donde(dash):
     }
 
 
+def sql_motivos(dash):
+    """Cada motivo de rechazo en los ultimos 5 minutos contra lo normal de ese motivo.
+    NO OK = la misma regla que el estado para rechazos (umbral mayor de logica_desvios.py)."""
+    return (
+        "-- Motivos de rechazo: los ultimos $ventana minutos cerrados contra lo normal de cada motivo\n"
+        "-- (mediana de " + ld.REF_TXT + " sin feriados). NO OK: " + str(ld.DEN_X[1]) + " veces lo normal o mas,\n"
+        "-- al menos 2 rechazos por minuto de mas y z >= " + str(ld.Z_DEN) + " (que no sea casualidad).\n"
+        + v20.estado_base()
+        + v20.mmap(dash) + ",\n"
+        + v20.ctes_motivos() + "\n"
+        "SELECT CASE m.st WHEN 'crit' THEN 'C|✖ ' ELSE 'N|✔ ' END || " + v20.nombre_motivo("m") + " AS \"Motivo\",\n"
+        "  ROUND(1.0 * m.a / m.vent, 1) AS \"Ahora (por min)\",\n"
+        "  ROUND(m.e / m.vent, 1) AS \"Lo normal (por min)\",\n"
+        "  ROUND(100.0 * m.a / NULLIF(SUM(m.a) OVER (), 0), 0) AS \"Del total\"\n"
+        "FROM mx m LEFT JOIN mmap mm ON mm.cod = m.mot AND m.var = 'motivo_emisor'\n"
+        "WHERE m.a > 0 OR COALESCE(m.e, 0) >= m.vent\n"
+        "ORDER BY CASE m.st WHEN 'crit' THEN 0 ELSE 1 END, m.a DESC\n"
+        "LIMIT 8"
+    )
+
+
+def linea_motivos(dash):
+    p = nc.timeseries(
+        2030, "Motivos de rechazo · rechazos por minuto",
+        "Rechazos por minuto de los 6 motivos con el pico más alto del período: se ve cuándo salta "
+        "cada uno. Los minutos sin rechazos valen 0.",
+        {"h": 8, "w": 12, "x": 0, "y": 21}, [target(v20.sql_motivos_series(dash))], "short",
+        transformations=[nc.filtro_campos(["time", "metric", "cod", "var", "por_min"]),
+                         {"id": "partitionByValues",
+                          "options": {"fields": ["metric", "cod", "var"], "keepFields": False,
+                                      "naming": {"asLabels": True}}}],
+        extra_defaults={"displayName": "${__field.labels.metric}", "decimals": 1},
+        legend_calcs=["lastNotNull"], custom={"axisSoftMin": 0})
+    return p
+
+
+def tabla_motivos(dash):
+    def colu(n, *props):
+        return {"matcher": {"id": "byName", "options": n}, "properties": list(props)}
+    return {
+        "datasource": dict(nc.DS),
+        "description": ("Cada motivo de rechazo en los últimos 5 minutos contra lo normal de ese motivo a esta "
+                        "hora. ✖ NO OK si se rechaza mucho más que lo normal (%s veces o más) y no es "
+                        "casualidad. «Del total» es la parte de los rechazos de ahora." % ld.DEN_X[1]),
+        "fieldConfig": {
+            "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False,
+                                    "filterable": False}, "mappings": [], "thresholds": nc.thr(("green", None))},
+            "overrides": [
+                colu("Motivo", {"id": "mappings", "value": MAPEOS},
+                     {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                     {"id": "custom.width", "value": 250}),
+                colu("Ahora (por min)", {"id": "decimals", "value": 1}),
+                colu("Lo normal (por min)", {"id": "decimals", "value": 1}),
+                colu("Del total", {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0})]},
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 21}, "id": 2031,
+        "options": {"cellHeight": "sm", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
+                    "showHeader": True},
+        "pluginVersion": "10.4.7",
+        "targets": [target(sql_motivos(dash))],
+        "title": "Motivos de rechazo · últimos 5 minutos",
+        "type": "table",
+    }
+
+
 def paneles(dash):
     regla = ("NO OK es un desvío grande y real contra lo normal de esta hora (mediana del mismo horario "
              "en " + ld.REF_TXT + ", sin feriados): la aceptación %s puntos o más por debajo, las "
@@ -288,8 +353,10 @@ def paneles(dash):
                "Azul: hoy. Punteada: lo normal (mediana del mismo horario en " + ld.REF_TXT + ", sin "
                "feriados). Banda gris: entre el mínimo y el máximo de esos días.",
                {"h": 8, "w": 12, "x": 12, "y": 7}, "taa"),
-         tabla_donde(dash)]
-    P[-1]["gridPos"]["y"] = 15
+         tabla_donde(dash),
+         linea_motivos(dash),
+         tabla_motivos(dash)]
+    P[6]["gridPos"]["y"] = 15
     return P
 
 

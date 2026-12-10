@@ -81,6 +81,24 @@ d = donde(to="2026-09-24 13:20:00")
 check(any("Decidir" in x["Dónde"] and x["Qué pasa"] == "no entran transacciones" for x in d),
       "13:20: Decidir, no entran transacciones")
 
+print("Motivos de rechazo")
+c, r = run(2031)
+m = [fila(c, x) for x in r]
+check(m[0]["Motivo"] == "C|✖ 91 · El emisor no responde" and m[0]["Ahora (por min)"] > 5,
+      "91 primero y NO OK (%s por min, normal %s)" % (m[0]["Ahora (por min)"], m[0]["Lo normal (por min)"]))
+f51 = [x for x in m if "51 · Fondos insuficientes" in x["Motivo"]][0]
+check(f51["Motivo"].startswith("N|✔ "), "51 Fondos insuficientes OK (%s contra %s)" % (f51["Ahora (por min)"], f51["Lo normal (por min)"]))
+check([fila(c, x)["Motivo"] for x in run(2031, to="2026-09-24 11:00:00")[1]] == ["N|✔ 51 · Fondos insuficientes"],
+      "11:00: solo 51, OK")
+c, r = run(2030, res="15")
+ser = {}
+for x in r:
+    f_ = fila(c, x)
+    ser.setdefault(f_["metric"], {})[str(x[0])[11:16]] = f_["por_min"]
+m91 = ser.get("91 · El emisor no responde", {})
+check(all(v == 0 for t_, v in m91.items() if t_ < "15:00") and m91.get("15:15", 0) > 3,
+      "gráfico: el 91 en cero hasta las 15:00 y salta después")
+
 print("Gráficos hoy contra lo normal")
 c, r = run(2010, res="1", frm="2026-09-24 13:00:00", to="2026-09-24 13:14:00")
 s = {str(x[0])[11:16]: fila(c, x) for x in r}

@@ -1043,6 +1043,305 @@
       ],
       "title": "¿Dónde no está OK?",
       "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "bex5w10g549vkd"
+      },
+      "description": "Rechazos por minuto de los 6 motivos con el pico más alto del período: se ve cuándo salta cada uno. Los minutos sin rechazos valen 0.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "axisSoftMin": 0
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "displayName": "${__field.labels.metric}",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 21
+      },
+      "id": 2030,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "payway_poststage_prod_db",
+            "region": "us-east-1",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 5
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "bex5w10g549vkd"
+          },
+          "format": 1,
+          "rawSQL": "-- Rechazos por minuto de los 6 motivos con el pico mas alto del rango: un motivo que\n-- salta (aunque sea raro el resto del dia) entra. Buckets sin rechazos en cero.\nWITH gm AS (SELECT CAST(MAX(minuto_utc) AT TIME ZONE 'UTC' AS timestamp) AS m FROM payway_poststage_prod_db.abt0_ctx_livemonitoring WHERE fecha_particion >= date_format(date_add('day',-1,current_date),'%Y-%m-%d')),\nlim AS (SELECT date_trunc('minute',CAST($__timeFrom() AS timestamp)) AS t0, (SELECT CASE WHEN g.m >= date_trunc('minute', CAST($__timeTo() AS timestamp)) - INTERVAL '60' MINUTE THEN LEAST(date_trunc('minute', CAST($__timeTo() AS timestamp)), date_trunc('minute', g.m) + INTERVAL '1' MINUTE - INTERVAL '15' MINUTE) ELSE date_trunc('minute', CAST($__timeTo() AS timestamp)) - INTERVAL '60' MINUTE END FROM gm g) AS t1),\nb AS (SELECT CAST(a.minuto_utc AT TIME ZONE 'UTC' AS timestamp) AS ts, TRIM(a.cod_respuesta) AS cr, TRIM(a.cod_tipo_mensaje) AS cmsg, NULLIF(TRIM(a.nrorechazointerno),'') AS nri, CASE WHEN TRIM(COALESCE(a.instrmtyp,'')) = 'PN' THEN 'NARANJA' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('PB','PC','PM','PP') THEN 'PRIVADAS' ELSE COALESCE(NULLIF(TRIM(a.marca),''), 'OTRAS') END AS marca_f, TRIM(a.codbancoemisor) AS cbe_f, CASE WHEN length(TRIM(a.codrespuestaiss))=1 THEN '0'||TRIM(a.codrespuestaiss) WHEN length(TRIM(a.codrespuestaiss))>=2 THEN substr(TRIM(a.codrespuestaiss),length(TRIM(a.codrespuestaiss))-1,2) ELSE NULL END AS ciss_norm, IF(length(TRIM(COALESCE(a.programaperiferiaorigen,''))) >= 4, substr(TRIM(a.programaperiferiaorigen), -4), TRIM(COALESCE(a.programaperiferiaorigen,''))) AS gw, a.latencia_ms AS lat FROM payway_poststage_prod_db.abt0_ctx_livemonitoring a LEFT JOIN (SELECT DISTINCT e.nro_establecimiento FROM prisma_ab_analytics_prod_db.establecimiento e WHERE TRIM(COALESCE(e.cod_debito_automatico_estab,'')) = '1') dafil ON dafil.nro_establecimiento = TRY_CAST(TRIM(a.nro_establecimiento) AS INTEGER) WHERE (a.fecha_particion BETWEEN date_format(date_add('hour',-3,$__timeFrom()),'%Y-%m-%d') AND date_format(date_add('hour',-3,$__timeTo()),'%Y-%m-%d')) AND ((a.minuto_utc >= $__timeFrom() AND a.minuto_utc < $__timeTo())) AND TRIM(a.cod_proceso_autorizacion) NOT IN('92','30') AND (COALESCE(NULLIF('${cuit:raw}',''),'-1') IN ('-1','$__all') OR TRY_CAST(REPLACE(a.cuit,'-','') AS BIGINT)=TRY_CAST(REPLACE('${cuit:raw}','-','') AS BIGINT)) AND ('${establecimiento:raw}'='' OR TRIM(a.nro_establecimiento)='${establecimiento:raw}')\n    AND (TRY_CAST(REPLACE(a.cuit,'-','') AS BIGINT) IS NULL OR TRY_CAST(REPLACE(a.cuit,'-','') AS BIGINT) NOT IN (30712334610,30715313681,30717791904,30718438906,30716325586,30691399768,33714595569,30709228419))\n    -- FILTRO Tipo de producto\n    AND ( '${producto:raw}' IN ('-1','','$__all')\n          OR (CASE WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('VD','MD','MS') THEN 'Débito' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('V6','VB','VN','VC','MC','AX','PA') THEN 'Crédito' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('VK','SR','MK') THEN 'Prepaga' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('PB','PC','PM','PP') THEN 'Marcas Privadas' WHEN TRIM(COALESCE(a.instrmtyp,'')) = 'PN' THEN 'Naranja Pura' WHEN TRIM(COALESCE(a.instrmtyp,'')) = 'UC' THEN 'Indeterminado (Créd/Déb)' ELSE 'Otro' END) = '${producto:raw}' )\n    -- FILTRO Plataforma de pago (la variable trae el sufijo de 4 digitos)\n    AND ( '${plataforma:raw}' IN ('-1','','$__all')\n          OR contains(split('${plataforma:raw}', ','),\n                      IF(length(TRIM(COALESCE(a.programaperiferiaorigen,''))) >= 4,\n                         substr(TRIM(a.programaperiferiaorigen), -4),\n                         TRIM(COALESCE(a.programaperiferiaorigen,'')))) )\n    -- FILTRO Modalidad\n    AND ( '${modalidad:raw}' IN ('-1','','$__all')\n          OR (CASE\n                   WHEN TRIM(COALESCE(a.coddebitoautomatico,'')) = '1'\n                     OR ( dafil.nro_establecimiento IS NOT NULL\n                          AND TRIM(COALESCE(a.codmetodoingresomovimiento,'')) IN ('0','1') )\n                        THEN 'Débito Automático'\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) = '8'\n                        THEN 'E-commerce'\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) <> ''\n                        THEN 'Presente'\n                   ELSE 'Indeterminado'\n              END) = '${modalidad:raw}' )),\nfilt AS (SELECT * FROM b WHERE 1=1 AND ('${marca:text}'='All' OR marca_f IN (${marca:sqlstring})) AND ('${banco:text}'='All' OR cbe_f IN (${banco:sqlstring})) AND ('${motivo_emisor:text}'='All' OR ciss_norm IN (${motivo_emisor:sqlstring})) AND ('${motivo_adqte:text}'='All' OR nri IN (${motivo_adqte:sqlstring}))),\nmmap AS (SELECT * FROM (VALUES ('51','51 · Fondos insuficientes'),('05','05 · No autorizada por el banco (Do Not Honor)'),('54','54 · Tarjeta vencida'),('55','55 · PIN incorrecto'),('57','57 · Transacción no permitida'),('59','59 · Sospecha de fraude'),('61','61 · Excede el límite'),('62','62 · Tarjeta restringida'),('63','63 · Violación de seguridad'),('65','65 · Excede la cantidad permitida'),('83','83 · Fraude (Mastercard)'),('91','91 · El emisor no responde'),('96','96 · Error del sistema'),('01','01 · Llamar al emisor'),('14','14 · Tarjeta inválida'),('41','41 · Tarjeta perdida'),('43','43 · Tarjeta robada')) AS v(cod, nombre)),\nx AS (SELECT ts, COALESCE(nri, ciss_norm, '?') AS mot, IF(nri IS NOT NULL, 'motivo_adqte', 'motivo_emisor') AS var FROM filt CROSS JOIN lim l\n  WHERE ts >= l.t0 AND ts < l.t1 AND cmsg<>'1420' AND cr NOT IN('0000','0400','0900')),\nagg AS (SELECT date_trunc('minute',ts)-(EXTRACT(MINUTE FROM ts)%(CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END))*INTERVAL '1' MINUTE AS time, mot, var, COUNT(*) AS n FROM x GROUP BY 1, 2, 3),\ntop AS (SELECT mot, var FROM agg GROUP BY 1, 2 ORDER BY MAX(n) DESC, SUM(n) DESC LIMIT 6),\ngrid AS (SELECT g AS time FROM lim CROSS JOIN UNNEST(CASE WHEN lim.t1 > date_trunc('minute',GREATEST(lim.t0, lim.t1 - ((CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END)*9999)*INTERVAL '1' MINUTE))-(EXTRACT(MINUTE FROM GREATEST(lim.t0, lim.t1 - ((CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END)*9999)*INTERVAL '1' MINUTE))%(CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END))*INTERVAL '1' MINUTE THEN sequence(date_trunc('minute',GREATEST(lim.t0, lim.t1 - ((CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END)*9999)*INTERVAL '1' MINUTE))-(EXTRACT(MINUTE FROM GREATEST(lim.t0, lim.t1 - ((CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END)*9999)*INTERVAL '1' MINUTE))%(CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END))*INTERVAL '1' MINUTE, lim.t1 - INTERVAL '1' MINUTE, (CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END)*INTERVAL '1' MINUTE) ELSE CAST(ARRAY[] AS array(timestamp)) END) AS t(g))\nSELECT g.time, (CASE WHEN t.var = 'motivo_adqte' THEN 'Rechazo interno ' || t.mot WHEN t.mot = '?' THEN 'Sin código' ELSE COALESCE(mm.nombre, 'Código ' || t.mot) END) AS metric, t.mot AS cod, t.var AS var,\n  ROUND(1.0 * COALESCE(a.n, 0) / NULLIF(date_diff('minute', GREATEST(g.time, l.t0), LEAST(g.time + (CASE WHEN ${resolucion:raw} > 0 THEN ${resolucion:raw} WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 180 THEN 1 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 720 THEN 5 WHEN date_diff('minute',$__timeFrom(),$__timeTo()) <= 2880 THEN 15 ELSE 60 END)*INTERVAL '1' MINUTE, l.t1)), 0), 2) AS por_min\nFROM grid g CROSS JOIN lim l CROSS JOIN top t\nLEFT JOIN agg a ON a.time = g.time AND a.mot = t.mot AND a.var = t.var\nLEFT JOIN mmap mm ON mm.cod = t.mot AND t.var = 'motivo_emisor'\nORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Motivos de rechazo · rechazos por minuto",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "time",
+                "metric",
+                "cod",
+                "var",
+                "por_min"
+              ]
+            }
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "metric",
+              "cod",
+              "var"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          }
+        }
+      ],
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "bex5w10g549vkd"
+      },
+      "description": "Cada motivo de rechazo en los últimos 5 minutos contra lo normal de ese motivo a esta hora. ✖ NO OK si se rechaza mucho más que lo normal (4 veces o más) y no es casualidad. «Del total» es la parte de los rechazos de ahora.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false,
+            "filterable": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Motivo"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^N\\|(.*)$",
+                      "result": {
+                        "text": "$1",
+                        "color": "#22C55E",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^C\\|(.*)$",
+                      "result": {
+                        "text": "$1",
+                        "color": "#CF4360",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^D\\|(.*)$",
+                      "result": {
+                        "text": "$1",
+                        "color": "#8b93a7",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 250
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ahora (por min)"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lo normal (por min)"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Del total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 21
+      },
+      "id": 2031,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "countRows": false,
+          "fields": ""
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "10.4.7",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "payway_poststage_prod_db",
+            "region": "us-east-1",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 5
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "bex5w10g549vkd"
+          },
+          "format": 1,
+          "rawSQL": "-- Motivos de rechazo: los ultimos $ventana minutos cerrados contra lo normal de cada motivo\n-- (mediana de D-7 · D-14 · D-21 sin feriados). NO OK: 4 veces lo normal o mas,\n-- al menos 2 rechazos por minuto de mas y z >= 3 (que no sea casualidad).\nWITH gm AS (SELECT CAST(MAX(minuto_utc) AT TIME ZONE 'UTC' AS timestamp) AS m FROM payway_poststage_prod_db.abt0_ctx_livemonitoring WHERE fecha_particion >= date_format(date_add('day',-1,current_date),'%Y-%m-%d')),\nlim AS (SELECT g.m AS gm, CASE WHEN g.m >= date_trunc('minute', CAST($__timeTo() AS timestamp)) - INTERVAL '60' MINUTE THEN LEAST(date_trunc('minute', CAST($__timeTo() AS timestamp)), date_trunc('minute', g.m) + INTERVAL '1' MINUTE - INTERVAL '15' MINUTE) ELSE date_trunc('minute', CAST($__timeTo() AS timestamp)) - INTERVAL '60' MINUTE END AS m, COALESCE(TRY_CAST(NULLIF('${ventana:raw}','') AS INTEGER), 5) AS vent FROM gm g),\nlim2 AS (SELECT gm, m, vent, m - (EXTRACT(MINUTE FROM m) % 5) * INTERVAL '1' MINUTE AS fin FROM lim),\nb AS (SELECT CAST(a.minuto_utc AT TIME ZONE 'UTC' AS timestamp) AS ts, TRIM(a.cod_respuesta) AS cr, TRIM(a.cod_tipo_mensaje) AS cmsg, NULLIF(TRIM(a.nrorechazointerno),'') AS nri, CASE WHEN TRIM(COALESCE(a.instrmtyp,'')) = 'PN' THEN 'NARANJA' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('PB','PC','PM','PP') THEN 'PRIVADAS' ELSE COALESCE(NULLIF(TRIM(a.marca),''), 'OTRAS') END AS marca_f, TRIM(a.codbancoemisor) AS cbe_f, CASE WHEN length(TRIM(a.codrespuestaiss))=1 THEN '0'||TRIM(a.codrespuestaiss) WHEN length(TRIM(a.codrespuestaiss))>=2 THEN substr(TRIM(a.codrespuestaiss),length(TRIM(a.codrespuestaiss))-1,2) ELSE NULL END AS ciss_norm, IF(length(TRIM(COALESCE(a.programaperiferiaorigen,''))) >= 4, substr(TRIM(a.programaperiferiaorigen), -4), TRIM(COALESCE(a.programaperiferiaorigen,''))) AS gw, a.latencia_ms AS lat FROM payway_poststage_prod_db.abt0_ctx_livemonitoring a LEFT JOIN (SELECT DISTINCT e.nro_establecimiento FROM prisma_ab_analytics_prod_db.establecimiento e WHERE TRIM(COALESCE(e.cod_debito_automatico_estab,'')) = '1') dafil ON dafil.nro_establecimiento = TRY_CAST(TRIM(a.nro_establecimiento) AS INTEGER) WHERE (a.fecha_particion BETWEEN date_format(date_add('hour',-3,date_add('hour',-7,$__timeTo())),'%Y-%m-%d') AND date_format(date_add('hour',-3,$__timeTo()),'%Y-%m-%d') OR a.fecha_particion BETWEEN date_format(date_add('hour',-3,date_add('hour', -168, date_add('hour',-2,$__timeTo()))),'%Y-%m-%d') AND date_format(date_add('hour',-3,date_add('hour', -168, $__timeTo())),'%Y-%m-%d') OR a.fecha_particion BETWEEN date_format(date_add('hour',-3,date_add('hour', -336, date_add('hour',-2,$__timeTo()))),'%Y-%m-%d') AND date_format(date_add('hour',-3,date_add('hour', -336, $__timeTo())),'%Y-%m-%d') OR a.fecha_particion BETWEEN date_format(date_add('hour',-3,date_add('hour', -504, date_add('hour',-2,$__timeTo()))),'%Y-%m-%d') AND date_format(date_add('hour',-3,date_add('hour', -504, $__timeTo())),'%Y-%m-%d')) AND ((a.minuto_utc >= date_add('hour',-7,$__timeTo()) AND a.minuto_utc < $__timeTo()) OR (a.minuto_utc >= date_add('hour', -168, date_add('hour',-2,$__timeTo())) AND a.minuto_utc < date_add('hour', -168, $__timeTo())) OR (a.minuto_utc >= date_add('hour', -336, date_add('hour',-2,$__timeTo())) AND a.minuto_utc < date_add('hour', -336, $__timeTo())) OR (a.minuto_utc >= date_add('hour', -504, date_add('hour',-2,$__timeTo())) AND a.minuto_utc < date_add('hour', -504, $__timeTo()))) AND TRIM(a.cod_proceso_autorizacion) NOT IN('92','30') AND (COALESCE(NULLIF('${cuit:raw}',''),'-1') IN ('-1','$__all') OR TRY_CAST(REPLACE(a.cuit,'-','') AS BIGINT)=TRY_CAST(REPLACE('${cuit:raw}','-','') AS BIGINT)) AND ('${establecimiento:raw}'='' OR TRIM(a.nro_establecimiento)='${establecimiento:raw}')\n    AND (TRY_CAST(REPLACE(a.cuit,'-','') AS BIGINT) IS NULL OR TRY_CAST(REPLACE(a.cuit,'-','') AS BIGINT) NOT IN (30712334610,30715313681,30717791904,30718438906,30716325586,30691399768,33714595569,30709228419))\n    -- FILTRO Tipo de producto\n    AND ( '${producto:raw}' IN ('-1','','$__all')\n          OR (CASE WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('VD','MD','MS') THEN 'Débito' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('V6','VB','VN','VC','MC','AX','PA') THEN 'Crédito' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('VK','SR','MK') THEN 'Prepaga' WHEN TRIM(COALESCE(a.instrmtyp,'')) IN ('PB','PC','PM','PP') THEN 'Marcas Privadas' WHEN TRIM(COALESCE(a.instrmtyp,'')) = 'PN' THEN 'Naranja Pura' WHEN TRIM(COALESCE(a.instrmtyp,'')) = 'UC' THEN 'Indeterminado (Créd/Déb)' ELSE 'Otro' END) = '${producto:raw}' )\n    -- FILTRO Plataforma de pago (la variable trae el sufijo de 4 digitos)\n    AND ( '${plataforma:raw}' IN ('-1','','$__all')\n          OR contains(split('${plataforma:raw}', ','),\n                      IF(length(TRIM(COALESCE(a.programaperiferiaorigen,''))) >= 4,\n                         substr(TRIM(a.programaperiferiaorigen), -4),\n                         TRIM(COALESCE(a.programaperiferiaorigen,'')))) )\n    -- FILTRO Modalidad\n    AND ( '${modalidad:raw}' IN ('-1','','$__all')\n          OR (CASE\n                   WHEN TRIM(COALESCE(a.coddebitoautomatico,'')) = '1'\n                     OR ( dafil.nro_establecimiento IS NOT NULL\n                          AND TRIM(COALESCE(a.codmetodoingresomovimiento,'')) IN ('0','1') )\n                        THEN 'Débito Automático'\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) = '8'\n                        THEN 'E-commerce'\n                   WHEN TRIM(COALESCE(a.codidentpresenciacliente,'')) <> ''\n                        THEN 'Presente'\n                   ELSE 'Indeterminado'\n              END) = '${modalidad:raw}' )),\nfilt AS (SELECT * FROM b WHERE 1=1 AND ('${marca:text}'='All' OR marca_f IN (${marca:sqlstring})) AND ('${banco:text}'='All' OR cbe_f IN (${banco:sqlstring})) AND ('${motivo_emisor:text}'='All' OR ciss_norm IN (${motivo_emisor:sqlstring})) AND ('${motivo_adqte:text}'='All' OR nri IN (${motivo_adqte:sqlstring}))),\nagg AS (SELECT\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '0' HOUR AND ts < l.fin - INTERVAL '0' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS act_t,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '0' HOUR AND ts < l.fin - INTERVAL '0' HOUR AND cmsg<>'1420' AND cr IN('0000','0400','0900') THEN 1 ELSE 0 END), 0) AS act_a,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '0' HOUR AND ts < l.fin - INTERVAL '0' HOUR AND cmsg='1420' THEN 1 ELSE 0 END), 0) AS act_r,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '0' HOUR AND ts < l.fin - INTERVAL '0' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS act30,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '0' HOUR AND ts < l.fin - INTERVAL '0' HOUR THEN 1 ELSE 0 END), 0) AS act_n,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '168' HOUR AND ts < l.fin - INTERVAL '168' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS r1_t,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '168' HOUR AND ts < l.fin - INTERVAL '168' HOUR AND cmsg<>'1420' AND cr IN('0000','0400','0900') THEN 1 ELSE 0 END), 0) AS r1_a,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '168' HOUR AND ts < l.fin - INTERVAL '168' HOUR AND cmsg='1420' THEN 1 ELSE 0 END), 0) AS r1_r,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '168' HOUR AND ts < l.fin - INTERVAL '168' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS r1_30,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '168' HOUR AND ts < l.fin - INTERVAL '168' HOUR THEN 1 ELSE 0 END), 0) AS r1_n,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '336' HOUR AND ts < l.fin - INTERVAL '336' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS r2_t,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '336' HOUR AND ts < l.fin - INTERVAL '336' HOUR AND cmsg<>'1420' AND cr IN('0000','0400','0900') THEN 1 ELSE 0 END), 0) AS r2_a,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '336' HOUR AND ts < l.fin - INTERVAL '336' HOUR AND cmsg='1420' THEN 1 ELSE 0 END), 0) AS r2_r,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '336' HOUR AND ts < l.fin - INTERVAL '336' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS r2_30,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '336' HOUR AND ts < l.fin - INTERVAL '336' HOUR THEN 1 ELSE 0 END), 0) AS r2_n,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '504' HOUR AND ts < l.fin - INTERVAL '504' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS r3_t,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '504' HOUR AND ts < l.fin - INTERVAL '504' HOUR AND cmsg<>'1420' AND cr IN('0000','0400','0900') THEN 1 ELSE 0 END), 0) AS r3_a,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '504' HOUR AND ts < l.fin - INTERVAL '504' HOUR AND cmsg='1420' THEN 1 ELSE 0 END), 0) AS r3_r,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '504' HOUR AND ts < l.fin - INTERVAL '504' HOUR AND cmsg<>'1420' THEN 1 ELSE 0 END), 0) AS r3_30,\n  COALESCE(SUM(CASE WHEN ts >= l.fin - INTERVAL '30' MINUTE - INTERVAL '504' HOUR AND ts < l.fin - INTERVAL '504' HOUR THEN 1 ELSE 0 END), 0) AS r3_n\n  FROM filt CROSS JOIN lim2 l),\nsrc AS (SELECT l.vent, a.act_t, a.act_a, a.act_r, a.act30, CASE WHEN (date_format(l.fin - INTERVAL '168' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r1_n = 0 THEN NULL ELSE a.r1_t END AS r1_t, CASE WHEN (date_format(l.fin - INTERVAL '168' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r1_n = 0 THEN NULL ELSE a.r1_a END AS r1_a, CASE WHEN (date_format(l.fin - INTERVAL '168' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r1_n = 0 THEN NULL ELSE a.r1_r END AS r1_r, CASE WHEN (date_format(l.fin - INTERVAL '168' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r1_n = 0 THEN NULL ELSE a.r1_30 END AS r1_30, CASE WHEN (date_format(l.fin - INTERVAL '336' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r2_n = 0 THEN NULL ELSE a.r2_t END AS r2_t, CASE WHEN (date_format(l.fin - INTERVAL '336' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r2_n = 0 THEN NULL ELSE a.r2_a END AS r2_a, CASE WHEN (date_format(l.fin - INTERVAL '336' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r2_n = 0 THEN NULL ELSE a.r2_r END AS r2_r, CASE WHEN (date_format(l.fin - INTERVAL '336' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r2_n = 0 THEN NULL ELSE a.r2_30 END AS r2_30, CASE WHEN (date_format(l.fin - INTERVAL '504' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r3_n = 0 THEN NULL ELSE a.r3_t END AS r3_t, CASE WHEN (date_format(l.fin - INTERVAL '504' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r3_n = 0 THEN NULL ELSE a.r3_a END AS r3_a, CASE WHEN (date_format(l.fin - INTERVAL '504' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r3_n = 0 THEN NULL ELSE a.r3_r END AS r3_r, CASE WHEN (date_format(l.fin - INTERVAL '504' HOUR - INTERVAL '3' HOUR, '%Y-%m-%d') IN ('2026-08-17','2026-10-12','2026-11-23','2026-12-08','2026-12-25','2027-01-01','2027-02-08','2027-02-09','2027-03-24','2027-03-25','2027-03-26','2027-04-02','2027-05-01','2027-05-25','2027-06-20','2027-06-21','2027-07-09','2027-08-16','2027-10-11','2027-11-20','2027-12-08','2027-12-25')) OR a.r3_n = 0 THEN NULL ELSE a.r3_30 END AS r3_30 FROM agg a CROSS JOIN lim2 l),\nmmap AS (SELECT * FROM (VALUES ('51','51 · Fondos insuficientes'),('05','05 · No autorizada por el banco (Do Not Honor)'),('54','54 · Tarjeta vencida'),('55','55 · PIN incorrecto'),('57','57 · Transacción no permitida'),('59','59 · Sospecha de fraude'),('61','61 · Excede el límite'),('62','62 · Tarjeta restringida'),('63','63 · Violación de seguridad'),('65','65 · Excede la cantidad permitida'),('83','83 · Fraude (Mastercard)'),('91','91 · El emisor no responde'),('96','96 · Error del sistema'),('01','01 · Llamar al emisor'),('14','14 · Tarjeta inválida'),('41','41 · Tarjeta perdida'),('43','43 · Tarjeta robada')) AS v(cod, nombre)),\nmw AS (SELECT COALESCE(nri, ciss_norm, '?') AS mot, IF(nri IS NOT NULL, 'motivo_adqte', 'motivo_emisor') AS var, CASE WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE AND ts < l.fin THEN 0 WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '168' HOUR AND ts < l.fin - INTERVAL '168' HOUR THEN 1 WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '336' HOUR AND ts < l.fin - INTERVAL '336' HOUR THEN 2 WHEN ts >= l.fin - l.vent * INTERVAL '1' MINUTE - INTERVAL '504' HOUR AND ts < l.fin - INTERVAL '504' HOUR THEN 3 END AS ep\n  FROM filt CROSS JOIN lim2 l WHERE cmsg<>'1420' AND cr NOT IN('0000','0400','0900')),\nmp AS (SELECT mot, var, SUM(IF(ep = 0, 1, 0)) AS a, SUM(IF(ep = 1, 1, 0)) AS r1,\n  SUM(IF(ep = 2, 1, 0)) AS r2, SUM(IF(ep = 3, 1, 0)) AS r3\n  FROM mw WHERE ep IS NOT NULL GROUP BY 1, 2),\nmx0 AS (SELECT mp.mot, mp.var, mp.a, (CASE cardinality(array_sort(filter(ARRAY[IF(s.r1_t IS NULL, NULL, mp.r1), IF(s.r2_t IS NULL, NULL, mp.r2), IF(s.r3_t IS NULL, NULL, mp.r3)], v -> v IS NOT NULL))) WHEN 0 THEN NULL WHEN 1 THEN element_at(array_sort(filter(ARRAY[IF(s.r1_t IS NULL, NULL, mp.r1), IF(s.r2_t IS NULL, NULL, mp.r2), IF(s.r3_t IS NULL, NULL, mp.r3)], v -> v IS NOT NULL)), 1) WHEN 2 THEN (element_at(array_sort(filter(ARRAY[IF(s.r1_t IS NULL, NULL, mp.r1), IF(s.r2_t IS NULL, NULL, mp.r2), IF(s.r3_t IS NULL, NULL, mp.r3)], v -> v IS NOT NULL)), 1) + element_at(array_sort(filter(ARRAY[IF(s.r1_t IS NULL, NULL, mp.r1), IF(s.r2_t IS NULL, NULL, mp.r2), IF(s.r3_t IS NULL, NULL, mp.r3)], v -> v IS NOT NULL)), 2)) / 2.0 ELSE element_at(array_sort(filter(ARRAY[IF(s.r1_t IS NULL, NULL, mp.r1), IF(s.r2_t IS NULL, NULL, mp.r2), IF(s.r3_t IS NULL, NULL, mp.r3)], v -> v IS NOT NULL)), 2) END) AS e, s.vent FROM mp CROSS JOIN src s),\nmx AS (SELECT mx0.*, a - COALESCE(e, 0) AS exc, a / GREATEST(COALESCE(e, 0), 1) AS x,\n  (a - COALESCE(e, 0)) / sqrt(2 * GREATEST(COALESCE(e, 0), 1)) AS z,\n  CASE WHEN a - COALESCE(e, 0) >= 2 * vent AND (a - COALESCE(e, 0)) / sqrt(2 * GREATEST(COALESCE(e, 0), 1)) >= 3\n       THEN CASE WHEN a / GREATEST(COALESCE(e, 0), 1) >= 4 THEN 'crit'\n                 WHEN a / GREATEST(COALESCE(e, 0), 1) >= 2 THEN 'warn' ELSE 'ok' END\n       ELSE 'ok' END AS st\n  FROM mx0)\nSELECT CASE m.st WHEN 'crit' THEN 'C|✖ ' ELSE 'N|✔ ' END || (CASE WHEN m.var = 'motivo_adqte' THEN 'Rechazo interno ' || m.mot WHEN m.mot = '?' THEN 'Sin código' ELSE COALESCE(mm.nombre, 'Código ' || m.mot) END) AS \"Motivo\",\n  ROUND(1.0 * m.a / m.vent, 1) AS \"Ahora (por min)\",\n  ROUND(m.e / m.vent, 1) AS \"Lo normal (por min)\",\n  ROUND(100.0 * m.a / NULLIF(SUM(m.a) OVER (), 0), 0) AS \"Del total\"\nFROM mx m LEFT JOIN mmap mm ON mm.cod = m.mot AND m.var = 'motivo_emisor'\nWHERE m.a > 0 OR COALESCE(m.e, 0) >= m.vent\nORDER BY CASE m.st WHEN 'crit' THEN 0 ELSE 1 END, m.a DESC\nLIMIT 8",
+          "refId": "A"
+        }
+      ],
+      "title": "Motivos de rechazo · últimos 5 minutos",
+      "type": "table"
     }
   ],
   "refresh": "5m",

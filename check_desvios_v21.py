@@ -28,8 +28,8 @@ def check(cond, msg):
 print("Tablero")
 check(d["uid"] == "payway-desvios" and d["title"] == "Desvíos · Payway", "reemplaza a la v20 (mismo uid)")
 check(d["refresh"] == "5m" and d["time"] == {"from": "now-6h", "to": "now"}, "se actualiza cada 5 minutos, últimas 6 horas")
-check(all(p["type"] != "row" for p in d["panels"]) and len(d["panels"]) == 7, "7 paneles, sin secciones")
-check(len(SQL) == 4, "4 consultas")
+check(all(p["type"] != "row" for p in d["panels"]) and len(d["panels"]) == 9, "9 paneles, sin secciones")
+check(len(SQL) == 6, "6 consultas")
 visibles = [v["name"] for v in d["templating"]["list"] if v.get("hide", 0) != 2]
 check(visibles == ["plataforma", "marca", "cuit"], "filtros visibles: Gateway, Marca y Cliente (%s)" % visibles)
 check([VARS[v]["label"] for v in visibles] == ["Gateway", "Marca", "Cliente (CUIT)"], "con nombres simples")
@@ -68,6 +68,16 @@ lk = [p_ for o in P[2020]["fieldConfig"]["overrides"] if o["matcher"]["options"]
 check("${__data.fields.filtro}" in lk and "${__url_time_range}" in lk and "plataforma" not in lk and "var-marca" not in lk
       and "'var-plataforma=' || cod || '&${marca:queryparam}'" in s20 and "'var-marca=' || cod || '&${plataforma:queryparam}'" in s20,
       "clic: filtra por ese gateway o marca, sin repetir ni perder filtros")
+
+s31 = P[2031]["targets"][0]["rawSQL"]
+check("CASE m.st WHEN 'crit' THEN 'C|✖ ' ELSE 'N|✔ ' END" in s31 and "'warn'" not in s31.split("SELECT CASE m.st")[1],
+      "motivos: ✔ OK / ✖ NO OK por motivo (sin atención)")
+check("ORDER BY MAX(n) DESC" in P[2030]["targets"][0]["rawSQL"], "gráfico de motivos: los 6 con el pico más alto")
+check(not P[2030]["fieldConfig"]["defaults"].get("links") and not any(
+      p_["id"] == "links" for o in P[2031]["fieldConfig"]["overrides"] for p_ in o["properties"]),
+      "los motivos no filtran el tablero (filtrar por un motivo dejaría la aceptación en 0)")
+ys = [(P[i]["gridPos"]["y"], P[i]["gridPos"]["x"]) for i in (2020, 2030, 2031)]
+check(ys == [(15, 0), (21, 0), (21, 12)], "¿Dónde no está OK? y debajo los motivos")
 
 print("SQL")
 check(all("$__timeTo()" in s or "$__timeFrom()" in s for s in SQL), "cada actualización es una consulta nueva")
