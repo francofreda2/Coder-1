@@ -11,9 +11,8 @@ Pensada para ver en pocos clics, con filtros, si está todo OK:
 - Estado grande: OK / NO OK, con una frase que explica por qué.
 - Transacciones por minuto y Aceptación: ahora contra lo normal, y un gráfico de línea
   de hoy contra lo normal (mediana de D-7 · D-14 · D-21 sin feriados, con su rango).
-- ¿Dónde no está OK?: los gateways, marcas, tipos de producto y modalidades con problema. Clic para filtrar.
 - Motivos de rechazo: los principales en el tiempo y los ultimos 5 minutos contra lo normal.
-- Modalidad: cada una (Presente, E-commerce, Debito Automatico) contra lo normal.
+- Modalidad: aceptacion por modalidad en el tiempo y cada una contra lo normal (clic para filtrar).
 
 Sin niveles de alerta. NO OK es un desvío grande y real (los umbrales "crítico" de la
 lógica de desvíos, logica_desvios.py, con su prueba estadística); un desvío chico es OK.
@@ -39,7 +38,7 @@ APROB = nc.APROB
 VISIBLES = ["plataforma", "marca", "producto", "modalidad", "cuit"]
 ETIQUETAS = {"plataforma": "Gateway", "marca": "Marca", "producto": "Tipo de producto",
              "modalidad": "Modalidad", "cuit": "Cliente (CUIT)"}
-DIMS = ("plataforma", "marca", "producto", "modalidad")  # lo que filtra «¿Dónde no está OK?»
+DIMS = ("plataforma", "marca", "producto", "modalidad")  # filtros que conserva el clic en una modalidad
 # Columna de filt con el valor de cada dimension (prod_f y mod_f se agregan en dims_base)
 COL_DIM = {"plataforma": "gw", "marca": "marca_f", "producto": "prod_f", "modalidad": "mod_f"}
 MODALIDADES = ["Presente", "E-commerce", "Débito Automático", "Indeterminado"]
@@ -148,43 +147,6 @@ def dims_estado(dims):
     )
 
 
-def sql_donde(dash):
-    """Gateways, marcas, tipos de producto y modalidades NO OK en los ultimos $ventana minutos
-    (o una fila "Todo OK")."""
-    texto = (
-        "CASE WHEN e.tipo = 'rech' AND e.bt1 THEN 'aceptación ' || " + ld.num("-e.dtaa") + " || ' puntos abajo (' || "
-        + ld.num("e.taa_act") + " || ' % contra ' || " + ld.num("e.taa_esp") + " || ' %)'\n"
-        "     WHEN e.tipo = 'rech' THEN 'rechazos ' || " + ld.num("e.x_d") + " || ' veces lo normal'\n"
-        "     WHEN e.tipo = 'rev' THEN 'reversos ' || " + ld.num("e.x_r") + " || ' veces lo normal'\n"
-        "     WHEN e.tipo = 'cero' THEN 'no entran transacciones'\n"
-        "     ELSE 'entran ' || " + ld.num("-e.dvol_v", 0) + " || ' % menos transacciones' END")
-    marcas = ", ".join("('%s','%s')" % (val, txt) for val, txt in v18.lm.MARCAS)
-    return (
-        "-- ¿Dónde no está OK? Cada gateway, marca, tipo de producto y modalidad en los ultimos\n"
-        "-- $ventana minutos contra lo normal, con la misma regla que el estado. Si no hay ninguno,\n"
-        "-- una fila \"Todo OK\".\n"
-        + dims_estado(DIMS) + ",\n"
-        + nc.gw_values(json.load(open(nc.VARS_ABT, encoding="utf-8"))) + ",\n"
-        "mnom AS (SELECT * FROM (VALUES " + marcas + ") AS v(cod, nombre)),\n"
-        "malos AS (SELECT CASE e.var WHEN 'plataforma' THEN 'Gateway ' || " + nc.GW_NOMBRE % ("e.cod", "e.cod") + "\n"
-        "            WHEN 'marca' THEN 'Marca ' || COALESCE(mn.nombre, e.cod)\n"
-        "            WHEN 'producto' THEN 'Producto ' || e.cod\n"
-        "            ELSE 'Modalidad ' || e.cod END AS donde,\n"
-        "  " + texto + " AS que, e.cod, e.var\n"
-        "  FROM est e\n"
-        "  LEFT JOIN gwmap gm_ ON gm_.cod = e.cod AND e.var = 'plataforma'\n"
-        "  LEFT JOIN mnom mn ON mn.cod = e.cod AND e.var = 'marca'\n"
-        "  WHERE e.st = 'crit')\n"
-        "SELECT 'C|✖ ' || donde AS \"Dónde\", que AS \"Qué pasa\", cod, var,\n"
-        "  " + filtro_sql() + " AS filtro\n"
-        "FROM malos\n"
-        "UNION ALL\n"
-        "SELECT 'N|✔ Todo OK en este filtro', '', '', '', '" + "&".join("${%s:queryparam}" % d for d in DIMS) + "'\n"
-        "WHERE NOT EXISTS (SELECT 1 FROM malos)\n"
-        "ORDER BY 1, 2"
-    )
-
-
 def sql_modalidad():
     """Una fila por modalidad: transacciones y aceptacion de ahora contra lo normal, y su estado."""
     orden = " ".join("WHEN '%s' THEN %d" % (m, i) for i, m in enumerate(MODALIDADES))
@@ -199,11 +161,30 @@ def sql_modalidad():
         "         || e.cod AS \"Modalidad\",\n"
         "  " + pm("e.act_t", 1) + " || ' (normal ' || COALESCE(" + pm("e.esp_t", 1).replace("1.0 * (e.esp_t)", "(e.esp_t)") + ", '—') || ')' AS \"Transacciones por minuto\",\n"
         "  COALESCE(" + ld.num("e.taa_act") + " || ' %', '—') || ' (normal ' || COALESCE(" + ld.num("e.taa_esp") + " || ' %', '—') || ')' AS \"Aceptación\",\n"
-        "  CASE WHEN e.st = 'crit' THEN 'NO OK' WHEN e.st = 'nd' AND NOT e.chica THEN 'poco movimiento para comparar' ELSE 'OK' END AS \"Estado\",\n"
         "  " + filtro_sql("e.var", "e.cod") + " AS filtro\n"
         "FROM est e\n"
         "WHERE e.act_t > 0 OR COALESCE(e.esp_t, 0) > 0\n"
         "ORDER BY CASE e.cod " + orden + " ELSE 9 END"
+    )
+
+
+def sql_modalidad_serie():
+    """Aceptacion por modalidad en cada bucket del periodo (una linea por modalidad)."""
+    orden = " ".join("WHEN '%s' THEN %d" % (m, i) for i, m in enumerate(MODALIDADES))
+    extra = ", (" + abt.modalidad() + ") AS mod_f "
+    return (
+        "-- Aceptacion por modalidad en cada bucket del periodo. Un hueco es un bucket sin trafico.\n"
+        "WITH " + nc.GM + ",\n" + nc.LIM_RANGO + ",\n"
+        + nc.base(nc.V_RANGO).replace("a.latencia_ms AS lat ", "a.latencia_ms AS lat" + extra, 1) + ",\n"
+        "x AS (SELECT ts, mod_f, cr FROM filt CROSS JOIN lim l WHERE ts >= l.t0 AND ts < l.t1 AND cmsg<>'1420'),\n"
+        "agg AS (SELECT " + nc.bucket("ts") + " AS time, mod_f, COUNT(*) AS total,\n"
+        "  SUM(CASE WHEN cr IN" + APROB + " THEN 1 ELSE 0 END) AS aprob FROM x GROUP BY 1, 2),\n"
+        "mods AS (SELECT DISTINCT mod_f FROM agg),\n"
+        + nc.GRID + "\n"
+        "SELECT g.time, m.mod_f AS metric, ROUND(100.0 * a.aprob / NULLIF(a.total, 0), 2) AS taa\n"
+        "FROM grid g CROSS JOIN mods m\n"
+        "LEFT JOIN agg a ON a.time = g.time AND a.mod_f = m.mod_f\n"
+        "ORDER BY CASE m.mod_f " + orden + " ELSE 9 END, 1"
     )
 
 
@@ -281,35 +262,6 @@ def serie(pid, title, desc, grid, k):
     return p
 
 
-def tabla_donde(dash):
-    def colu(n, *props):
-        return {"matcher": {"id": "byName", "options": n}, "properties": list(props)}
-    return {
-        "datasource": dict(nc.DS),
-        "description": ("Gateways, marcas, tipos de producto y modalidades que no están OK en los últimos minutos, contra "
-                        "lo normal de cada uno a esta hora. Clic en uno para ver solo ese caso. Si todo está "
-                        "bien, dice «Todo OK en este filtro»."),
-        "fieldConfig": {
-            "defaults": {"custom": {"align": "auto", "cellOptions": {"type": "auto"}, "inspect": False,
-                                    "filterable": False}, "mappings": [], "thresholds": nc.thr(("green", None))},
-            "overrides": [
-                colu("Dónde", {"id": "mappings", "value": MAPEOS},
-                     {"id": "custom.cellOptions", "value": {"type": "color-text"}},
-                     {"id": "custom.width", "value": 380},
-                     {"id": "links", "value": [v18.data_link("Ver solo este", url_filtrar())]}),
-                colu("cod", {"id": "custom.hidden", "value": True}),
-                colu("var", {"id": "custom.hidden", "value": True}),
-                colu("filtro", {"id": "custom.hidden", "value": True})]},
-        "gridPos": {"h": 8, "w": 24, "x": 0, "y": 15}, "id": 2020,
-        "options": {"cellHeight": "md", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
-                    "showHeader": True},
-        "pluginVersion": "10.4.7",
-        "targets": [target(sql_donde(dash))],
-        "title": "¿Dónde no está OK?",
-        "type": "table",
-    }
-
-
 def sql_motivos(dash):
     """Cada motivo de rechazo en los ultimos 5 minutos contra lo normal de ese motivo.
     NO OK = la misma regla que el estado para rechazos (umbral mayor de logica_desvios.py)."""
@@ -336,7 +288,7 @@ def linea_motivos(dash):
         2030, "Motivos de rechazo · rechazos por minuto",
         "Rechazos por minuto de los 6 motivos con el pico más alto del período: se ve cuándo salta "
         "cada uno. Los minutos sin rechazos valen 0.",
-        {"h": 8, "w": 12, "x": 0, "y": 23}, [target(v20.sql_motivos_series(dash))], "short",
+        {"h": 8, "w": 12, "x": 0, "y": 15}, [target(v20.sql_motivos_series(dash))], "short",
         transformations=[nc.filtro_campos(["time", "metric", "cod", "var", "por_min"]),
                          {"id": "partitionByValues",
                           "options": {"fields": ["metric", "cod", "var"], "keepFields": False,
@@ -364,7 +316,7 @@ def tabla_motivos(dash):
                 colu("Ahora (por min)", {"id": "decimals", "value": 1}),
                 colu("Lo normal (por min)", {"id": "decimals", "value": 1}),
                 colu("Del total", {"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0})]},
-        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 23}, "id": 2031,
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 15}, "id": 2031,
         "options": {"cellHeight": "sm", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
                     "showHeader": True},
         "pluginVersion": "10.4.7",
@@ -372,6 +324,23 @@ def tabla_motivos(dash):
         "title": "Motivos de rechazo · últimos 5 minutos",
         "type": "table",
     }
+
+
+def linea_modalidad():
+    return nc.timeseries(
+        2041, "Aceptación por modalidad (%)",
+        "Porcentaje de transacciones aprobadas de cada modalidad en el período. Un hueco es un "
+        "momento sin transacciones de esa modalidad.",
+        {"h": 8, "w": 12, "x": 0, "y": 23}, [target(sql_modalidad_serie())], "percent",
+        transformations=[nc.filtro_campos(["time", "metric", "taa"]),
+                         {"id": "partitionByValues",
+                          "options": {"fields": ["metric"], "keepFields": False, "naming": {"asLabels": True}}}],
+        extra_defaults={"displayName": "${__field.labels.metric}", "decimals": 1},
+        legend_calcs=["lastNotNull"],
+        # colores fijos y lejos del verde y el rojo de OK / NO OK
+        overrides=[{"matcher": {"id": "byName", "options": m},
+                    "properties": [{"id": "color", "value": {"fixedColor": c, "mode": "fixed"}}]}
+                   for m, c in zip(MODALIDADES, ("#5794F2", "#FF9830", "#B877D9", "#8b93a7"))])
 
 
 def tabla_modalidad():
@@ -387,10 +356,10 @@ def tabla_modalidad():
             "overrides": [
                 colu("Modalidad", {"id": "mappings", "value": MAPEOS},
                      {"id": "custom.cellOptions", "value": {"type": "color-text"}},
-                     {"id": "custom.width", "value": 300},
+                     {"id": "custom.width", "value": 200},
                      {"id": "links", "value": [v18.data_link("Ver solo esta modalidad", url_filtrar())]}),
                 colu("filtro", {"id": "custom.hidden", "value": True})]},
-        "gridPos": {"h": 6, "w": 24, "x": 0, "y": 31}, "id": 2040,
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 23}, "id": 2040,
         "options": {"cellHeight": "md", "footer": {"show": False, "reducer": ["sum"], "countRows": False, "fields": ""},
                     "showHeader": True},
         "pluginVersion": "10.4.7",
@@ -424,11 +393,10 @@ def paneles(dash):
                "Azul: hoy. Punteada: lo normal (mediana del mismo horario en " + ld.REF_TXT + ", sin "
                "feriados). Banda gris: entre el mínimo y el máximo de esos días.",
                {"h": 8, "w": 12, "x": 12, "y": 7}, "taa"),
-         tabla_donde(dash),
          linea_motivos(dash),
          tabla_motivos(dash),
+         linea_modalidad(),
          tabla_modalidad()]
-    P[6]["gridPos"]["y"] = 15
     return P
 
 
@@ -466,7 +434,7 @@ def main():
     dash.update(uid=UID, title=TITULO, version=1)
     dash.pop("id", None)
     dash["description"] = ("¿Está todo OK? Estado OK / NO OK de los últimos 5 minutos contra lo normal a esta "
-                           "hora, transacciones y aceptación de hoy contra lo normal, y dónde no está OK. "
+                           "hora, transacciones y aceptación de hoy contra lo normal, "
                            "Filtros: gateway, marca, tipo de producto, modalidad, cliente y período. Se actualiza cada 5 minutos.")
 
     salida = json.dumps(dash, ensure_ascii=False, indent=2)

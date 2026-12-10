@@ -16,18 +16,17 @@ filtros, **si está todo OK o no**. No muestra niveles de alerta.
      normal: 90,9 %).*
 3. **Transacciones por minuto** y **Aceptación**: el valor de ahora contra lo normal, en
    verde o rojo. Debajo, un gráfico de línea de hoy contra lo normal.
-4. **¿Dónde no está OK?**: los gateways, las marcas, los tipos de producto y las modalidades
-   con problema. Un clic filtra todo el tablero a ese caso. Si no hay ninguno, dice «Todo OK en este filtro».
-5. **Motivos de rechazo**:
+4. **Motivos de rechazo**:
    - un gráfico de línea de los motivos principales por minuto, para ver cuándo salta cada uno;
    - una tabla de los últimos 5 minutos: cada motivo ahora contra lo normal, con ✔ / ✖ y la
      parte que representa de los rechazos.
 
    Un motivo es ✖ si se rechaza 4 veces lo normal o más y no es casualidad.
-6. **Modalidad**: Presente, E-commerce y Débito Automático. Para cada una:
-   transacciones por minuto y aceptación de ahora contra lo normal, con ✔ OK o ✖ NO OK. Un
-   clic filtra a esa modalidad.
-7. **Volver a todos** (arriba a la derecha) saca los filtros y mantiene el período.
+5. **Modalidad**: Presente, E-commerce y Débito Automático.
+   - un gráfico de línea de la aceptación de cada modalidad en el período;
+   - una tabla de los últimos 5 minutos: transacciones por minuto y aceptación de ahora
+     contra lo normal, con ✔ OK o ✖ NO OK. Un clic filtra a esa modalidad.
+6. **Volver a todos** (arriba a la derecha) saca los filtros y mantiene el período.
 
 Se actualiza solo cada 5 minutos.
 
@@ -54,6 +53,8 @@ solo como OK / NO OK.
 - Los botones de métrica.
 - Las secciones de gateways, sistema y marcas, y los detalles colapsados. Los motivos de
   rechazo volvieron en versión simple (ver arriba).
+- «¿Dónde no está OK?»: se sacó para simplificar. Para ver un gateway, una marca, un producto
+  o una modalidad en particular se usan los filtros.
 
 Banco, motivos, ventana y resolución quedan ocultos en «todos» (5
 minutos, resolución automática).
@@ -69,21 +70,21 @@ NOC lo quiere, se puede importar con otro uid para que conviva con esta vista.
   - Decidir OK;
   - Decidir y Pos Legacy caídos ("No están entrando transacciones");
   - SIN DATOS por atraso y por poco movimiento;
-  - «¿Dónde no está OK?» con Paystore, Visa y Crédito, y «Todo OK» cuando corresponde;
   - el filtro Tipo de producto (Crédito NO OK; Marcas Privadas trae las tarjetas PC);
-  - la modalidad: Presente NO OK y E-commerce OK, en su panel, en «¿Dónde no está OK?» y como filtro;
+  - la modalidad: Presente NO OK y E-commerce OK, en su tabla y como filtro; en el gráfico,
+    Presente cae después de las 15:00 y E-commerce sigue normal;
   - los motivos de rechazo: el 91 ✖ y el 51 ✔, y en el gráfico el 91 saltando a las 15:00;
   - los gráficos;
   - que con 5 minutos más de datos la ventana avance.
 
   28 ejecuciones (7 consultas × 4 resoluciones) sin error.
-- `check_desvios_v21.py`: 38/38. Entre otras cosas, que ningún título ni descripción hable
+- `check_desvios_v21.py`: 39/39. Entre otras cosas, que ningún título ni descripción hable
   de atención, crítico ni alertas.
 - `trino_check/run.sh desvios_v21.json`: 14/14 en Trino 446 (Athena v3).
 - **Grafana 10.4.7 real** con datos simulados. Se probó:
   - la vista general NO OK y la vista Decidir OK;
-  - el clic en «Gateway Paystore», «Producto Crédito» y la modalidad «E-commerce»: cada uno
-    deja ese filtro puesto y conserva los demás y el período;
+  - el clic en la modalidad «E-commerce»: deja ese filtro puesto y conserva los demás y el
+    período;
   - sin errores en la consola.
 
 No se probó contra Athena con datos reales.

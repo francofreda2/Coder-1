@@ -60,20 +60,18 @@ for pid in (2010, 2011):
           "%s: hoy, lo normal y rango normal" % P[pid]["title"])
 check(P[2011]["fieldConfig"]["defaults"]["unit"] == "percent" and P[2010]["fieldConfig"]["defaults"]["unit"] == "short",
       "aceptación en %, transacciones por minuto")
-s20 = P[2020]["targets"][0]["rawSQL"]
-check(all("'%s' AS var" % x in s20 for x in ("plataforma", "marca", "producto", "modalidad"))
-      and "Todo OK en este filtro" in s20, "¿Dónde no está OK?: gateways, marcas, productos y modalidades, o «Todo OK»")
-lk = [p_ for o in P[2020]["fieldConfig"]["overrides"] if o["matcher"]["options"] == "Dónde"
+check(2020 not in P and "Dónde" not in TEXTO, "sin «¿Dónde no está OK?»")
+lk = [p_ for o in P[2040]["fieldConfig"]["overrides"] if o["matcher"]["options"] == "Modalidad"
       for p_ in o["properties"] if p_["id"] == "links"][0]["value"][0]["url"]
 check("${__data.fields.filtro}" in lk and "${__url_time_range}" in lk
-      and not any("${%s:queryparam}" % v in lk for v in ("plataforma", "marca", "producto", "modalidad"))
-      and "'var-' || var || '=' || cod || '&'" in s20 and "url_encode" not in s20
-      and "WHEN 'plataforma' THEN '${marca:queryparam}&${producto:queryparam}&${modalidad:queryparam}'" in s20
-      and "WHEN 'modalidad' THEN '${plataforma:queryparam}&${marca:queryparam}&${producto:queryparam}'" in s20,
-      "clic: filtra por ese gateway, marca, producto o modalidad, sin repetir ni perder filtros")
+      and not any("${%s:queryparam}" % v in lk for v in ("plataforma", "marca", "producto", "modalidad")),
+      "clic en una modalidad: filtra por ella sin repetir ni perder filtros")
 s40 = P[2040]["targets"][0]["rawSQL"]
-check(P[2040]["gridPos"] == {"h": 6, "w": 24, "x": 0, "y": 31} and P[2040]["title"] == "Modalidad · últimos 5 minutos",
-      "panel Modalidad después de los motivos de rechazo")
+check(P[2041]["gridPos"] == {"h": 8, "w": 12, "x": 0, "y": 23} and P[2040]["gridPos"] == {"h": 8, "w": 12, "x": 12, "y": 23},
+      "modalidad (gráfico y tabla) después de los motivos de rechazo")
+s41 = P[2041]["targets"][0]["rawSQL"]
+check(P[2041]["type"] == "timeseries" and "AS taa" in s41 and "mod_f" in s41 and P[2041]["fieldConfig"]["defaults"]["unit"] == "percent",
+      "gráfico de líneas: aceptación por modalidad")
 check("'modalidad' AS var" in s40 and "Débito Automático" in s40 and "'C|✖ '" in s40, "modalidad: OK / NO OK con la misma regla")
 
 s31 = P[2031]["targets"][0]["rawSQL"]
@@ -83,8 +81,8 @@ check("ORDER BY MAX(n) DESC" in P[2030]["targets"][0]["rawSQL"], "gráfico de mo
 check(not P[2030]["fieldConfig"]["defaults"].get("links") and not any(
       p_["id"] == "links" for o in P[2031]["fieldConfig"]["overrides"] for p_ in o["properties"]),
       "los motivos no filtran el tablero (filtrar por un motivo dejaría la aceptación en 0)")
-ys = [(P[i]["gridPos"]["y"], P[i]["gridPos"]["x"]) for i in (2020, 2030, 2031)]
-check(ys == [(15, 0), (23, 0), (23, 12)], "¿Dónde no está OK? y debajo los motivos")
+ys = [(P[i]["gridPos"]["y"], P[i]["gridPos"]["x"]) for i in (2030, 2031)]
+check(ys == [(15, 0), (15, 12)], "motivos de rechazo debajo de los gráficos de hoy contra lo normal")
 
 print("SQL")
 check(all("$__timeTo()" in s or "$__timeFrom()" in s for s in SQL), "cada actualización es una consulta nueva")
